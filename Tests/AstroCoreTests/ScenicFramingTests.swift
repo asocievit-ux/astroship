@@ -17,13 +17,25 @@ final class ScenicFramingTests: XCTestCase {
         let st = Ephemeris.state(jd: jd)
         for shot in ScenicShot.allCases {
             let pose = ScenicFraming.pose(shot, state: st)
-            let focus = st[ScenicFraming.focus(of: shot)]
-            // The look-at is near the focused body (or the Sun for sun-centred shots).
-            let miss = length(pose.lookAt - focus)
-            let dist = length(pose.position - focus)
+            let id = ScenicFraming.focus(of: shot)
+            let focus = st[id]
+            let toFocus = focus - pose.position
+            let dist = length(toFocus)
             XCTAssertGreaterThan(dist, 1, "\(shot) camera coincides with focus")
-            XCTAssertLessThan(miss / max(dist, 1), 0.6, "\(shot) look-at too far from focus (\(miss) km)")
             XCTAssertFalse(pose.position.x.isNaN)
+            // Tight Saturn+moon close-ups look just past the moon so the globe crops
+            // in the background; the look-at point itself is not near Saturn's centre.
+            // Require that at least part of the focused body's disc lies within a
+            // generous cone around the look direction (half the diagonal FOV).
+            let forward = normalize(pose.lookAt - pose.position)
+            let cosAng = dot(forward, toFocus / dist)
+            XCTAssertGreaterThan(cosAng, 0, "\(shot) focus is behind the camera")
+            let ang = acos(min(1, max(-1, cosAng)))
+            let bodyAng = atan(Catalog.body(id).radiusKm / dist)
+            let fovX = 2 * atan(tan(ScenicFraming.fovY / 2) * ScenicFraming.portraitAspect)
+            let halfDiag = sqrt(ScenicFraming.fovY * ScenicFraming.fovY + fovX * fovX) / 2
+            XCTAssertLessThan(ang - bodyAng, halfDiag,
+                              "\(shot) focus disc misses the frame (ang=\(ang), body=\(bodyAng))")
         }
     }
 
