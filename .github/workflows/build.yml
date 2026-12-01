@@ -26,10 +26,10 @@ on:
         default: ""
       extra_iphones:
         description: "Extra iPhone name regexes, comma separated (same shots, tagged by index)"
-      extra_shots:
-        description: "Shots for extra_iphones (empty = same as shots)"
         required: false
         default: ""
+      extra_shots:
+        description: "Shots for extra_iphones (empty = same as shots)"
         required: false
         default: ""
       vision_shots:
