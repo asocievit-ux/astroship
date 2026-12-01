@@ -299,10 +299,10 @@ enum BGMCatalog {
 }
 
 
-/// The track that starts when Tour mode begins (Settings; default bgm8).
+/// The track that starts when Tour mode begins (Settings; default bgm6, Angels Lullaby 528 Hz).
 enum TourMusic {
     static let key = "tour.musicTrack"
-    static let defaultId = "bgm8"
+    static let defaultId = "bgm6"
     static var trackId: String {
         get { UserDefaults.standard.string(forKey: key) ?? defaultId }
         set { UserDefaults.standard.set(newValue, forKey: key) }

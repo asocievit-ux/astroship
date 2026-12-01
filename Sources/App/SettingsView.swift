@@ -286,7 +286,7 @@ struct MusicView: View {
 }
 
 
-/// Settings > Tour music: pick the track that starts when the tour begins (default bgm8).
+/// Settings > Tour music: pick the track that starts when the tour begins (default bgm6).
 struct TourMusicView: View {
     @ObservedObject private var music = AmbientMusic.shared
     @State private var selected = TourMusic.trackId
