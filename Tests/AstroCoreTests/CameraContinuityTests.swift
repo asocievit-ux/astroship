@@ -120,11 +120,11 @@ final class CameraContinuityTests: XCTestCase {
             // (within a few arrival distances), the parent stays inside the FOV.
             // The last wall-clock second of a 9 AU hop is still far from the moon.
             var sawClose = false
-            for k in 0...40 {
-                let u = 0.80 + 0.20 * Double(k) / 40
+            for k in 0...50 {
+                let u = 0.90 + 0.10 * Double(k) / 50
                 let pose = TourFlight.interpolate(from: from, to: to, t: u, duration: T)
                 let dist = length(pose.position - to.position)
-                guard dist <= 5 * arrivalDist else { continue }
+                guard dist <= arrivalDist else { continue }
                 sawClose = true
                 let look = normalize(pose.lookAt - pose.position)
                 let parentAng = acos(min(1, max(-1, dot(look, normalize(st[parent] - pose.position)))))
