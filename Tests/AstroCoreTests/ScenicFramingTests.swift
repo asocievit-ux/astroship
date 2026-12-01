@@ -195,4 +195,24 @@ final class ScenicFramingTests: XCTestCase {
         }
     }
 
+
+    func testPickerApproachLocksOntoAMovingBody() {
+        let from = CameraPose(position: V3(1e8, 0, 0), lookAt: V3(5e7, 0, 0), up: V3(0, 0, 1))
+        let body0 = V3(0, 0, 0)
+        let body1 = V3(0, 8_000, 0)
+        let dir = normalize(from.position - body0)
+        let d = 20_000.0
+        func pose(body: V3, t: Double) -> CameraPose {
+            let to = CameraPose(position: body + dir * d, lookAt: body, up: V3(0, 0, 1))
+            return TourFlight.approach(from: from, to: to, t: t)
+        }
+        let end = pose(body: body1, t: 1)
+        XCTAssertEqual(length(end.lookAt - body1), 0, accuracy: 1)
+        XCTAssertEqual(length(end.position - body1), d, accuracy: 1)
+        let mid = pose(body: body1, t: 0.4)
+        let ahead = normalize(mid.lookAt - mid.position)
+        let toBody = normalize(body1 - mid.position)
+        XCTAssertGreaterThan(dot(ahead, toBody), 0.98, "approach should stay locked on the moving body")
+    }
+
 }

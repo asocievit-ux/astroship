@@ -28,11 +28,18 @@ struct FlyTransition {
 /// arrival, held mid-flight only for screenshots.
 struct ApproachFly {
     var from: CameraPose
-    var to: CameraPose
+    var toId: BodyID
+    /// Unit ecliptic direction from the body to the camera at arrival.
+    var arrivalDir: V3
+    var arrivalDistance: Double
+    var arrivalUp: V3
     var start: CFTimeInterval
     var duration: CFTimeInterval
-    var toId: BodyID
     var hold: Double?
+    /// End pose locked to the body's position at `jd` (stable framing as the body moves).
+    func endPose(body: V3) -> CameraPose {
+        CameraPose(position: body + arrivalDir * arrivalDistance, lookAt: body, up: arrivalUp)
+    }
 }
 
 struct ScreenMarker {
@@ -157,8 +164,11 @@ final class ViewerState: @unchecked Sendable {
             let body1 = Ephemeris.position(id, jd: jd1)
             toPose = arrival(at: body1, from: fromPose.position)
             duration = TourFlight.duration(from: fromPose, to: toPose)
-            _approachFly = ApproachFly(from: fromPose, to: toPose, start: CACurrentMediaTime(),
-                                       duration: duration, toId: id, hold: hold)
+            var dir = toPose.position - body1
+            if length(dir) < 1 { dir = V3(1, 0, 0) }
+            _approachFly = ApproachFly(from: fromPose, toId: id, arrivalDir: normalize(dir),
+                                       arrivalDistance: d1, arrivalUp: toPose.up,
+                                       start: CACurrentMediaTime(), duration: duration, hold: hold)
             _focus = id
             _fly = nil
             _customPose = nil
@@ -170,11 +180,14 @@ final class ViewerState: @unchecked Sendable {
     }
 
     /// Interpolated pose of a picker approach, or nil if none is in flight.
+    /// The destination is re-anchored to the live body each frame so the globe stays locked
+    /// and there is no jitter or jump when the flight ends.
     func approachPose(now: CFTimeInterval) -> CameraPose? {
         locked {
             guard let fly = _approachFly else { return nil }
             let u = fly.hold ?? min(1, (now - fly.start) / max(fly.duration, 1e-6))
-            return TourFlight.approach(from: fly.from, to: fly.to, t: u)
+            let body = Ephemeris.position(fly.toId, jd: clock.jd)
+            return TourFlight.approach(from: fly.from, to: fly.endPose(body: body), t: u)
         }
     }
 
@@ -205,8 +218,9 @@ final class ViewerState: @unchecked Sendable {
         locked {
             guard let fly = _approachFly else { return nil }
             let u = fly.hold ?? min(1, (now - fly.start) / max(fly.duration, 1e-6))
-            let pose = TourFlight.approach(from: fly.from, to: fly.to, t: u)
             let id = fly.toId
+            let body = Ephemeris.position(id, jd: clock.jd)
+            let pose = TourFlight.approach(from: fly.from, to: fly.endPose(body: body), t: u)
             _approachFly = nil
             return (pose, id)
         }
@@ -215,7 +229,8 @@ final class ViewerState: @unchecked Sendable {
     private func currentPoseLocked(state st: EphemerisState) -> CameraPose {
         if let fly = _approachFly {
             let u = fly.hold ?? min(1, (CACurrentMediaTime() - fly.start) / max(fly.duration, 1e-6))
-            return TourFlight.approach(from: fly.from, to: fly.to, t: u)
+            let body = Ephemeris.position(fly.toId, jd: clock.jd)
+            return TourFlight.approach(from: fly.from, to: fly.endPose(body: body), t: u)
         }
         if let p = _customPose { return p }
         if let shot = _scenicShot {

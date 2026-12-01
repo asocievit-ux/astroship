@@ -636,6 +636,12 @@ final class AppModel: ObservableObject {
             viewing = true
             showArrivalName(for: .jupiter, hold: true)
             return
+        case "tourmoon":
+            // Tour stop of Io, framed with Jupiter visible behind it, name held, chrome hidden.
+            startTour(course: [.stop(.body(.io))])
+            viewing = true
+            showArrivalName(for: .io, hold: true)
+            return
         case "pickname":
             // Arrived picker framing of Saturn with the soft name held visible (bars on).
             viewing = false

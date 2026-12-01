@@ -11,7 +11,7 @@ public enum TourFlight {
     }
 
     /// Picker approach: a straight line from the current camera to the arrival pose (no arcs),
-    /// looking at the (predicted) target almost immediately, with the last stretch easing out.
+    /// looking at the (live) target almost immediately, with the last stretch easing out.
     public static func approach(from: CameraPose, to: CameraPose, t: Double) -> CameraPose {
         let u = min(max(t, 0), 1)
         let span = max(length(to.position - from.position), 1)
