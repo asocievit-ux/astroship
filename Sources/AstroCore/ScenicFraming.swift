@@ -83,8 +83,11 @@ public enum ScenicFraming {
     public static let portraitAspect = 9.0 / 19.5
 
     /// Picker-arrival framing: the globe fills this fraction of the screen width
-    /// (Saturn's rings then span roughly 75–80%).
-    public static let pickerArrivalFill = 0.33
+    /// (~30%; Saturn's rings then span roughly two-thirds).
+    public static let pickerArrivalFill = 0.30
+
+    /// Quarter-phase for a picker arrival on a planet: terminator vertical, lit side on the right.
+    public static let pickerPhaseAngle = rad(90)
 
     public static func distanceForWidthFill(radiusKm: Double, fill: Double, aspect: Double = portraitAspect) -> Double {
         let fovX = 2 * atan(tan(fovY / 2) * max(aspect, 0.05))
@@ -183,13 +186,36 @@ public enum ScenicFraming {
         return CameraPose(position: m + face * distanceKm, lookAt: m, up: camUp)
     }
 
-    /// Picker arrival pose: same sunlit ~30° framing as a tour stop (moons also keep the
-    /// parent in the background). The flight itself is a straight line from the current
-    /// camera to this pose; `fromCamera` / `fromUp` are unused (kept for call-site stability).
+    /// Picker arrival pose. Planets and dwarfs: half-lit (~90° phase), terminator vertical
+    /// through the centre, lit side on the right, globe ~30% of the width. Moons: parent
+    /// planet in the background, reasonably lit (same as a tour stop). The flight itself
+    /// is a straight line from the current camera to this pose.
     public static func pickerArrivalPose(id: BodyID, state: EphemerisState, distanceKm: Double,
                                         fromCamera: V3, fromUp: V3) -> CameraPose {
         _ = fromCamera; _ = fromUp
-        return tourStopPose(id: id, state: state, distanceKm: distanceKm)
+        let body = Catalog.body(id)
+        if body.kind == .moon, let parent = body.parent, parent != .sun {
+            return tourStopPose(id: id, state: state, distanceKm: distanceKm)
+        }
+        if body.kind == .star {
+            return sunlitStopPose(focus: state[id], sun: state[.sun], distanceKm: distanceKm)
+        }
+        return pickerPlanetPose(focus: state[id], sun: state[.sun], distanceKm: distanceKm)
+    }
+
+    /// Half-lit planet: camera 90° from the Sun so the terminator is a vertical midline
+    /// and the dayside sits on the right.
+    public static func pickerPlanetPose(focus: V3, sun: V3, distanceKm: Double) -> CameraPose {
+        let toSun = length(sun - focus) > 1 ? normalize(sun - focus) : V3(1, 0, 0)
+        var up = V3(0, 0, 1)
+        if abs(dot(up, toSun)) > 0.95 { up = V3(1, 0, 0) }
+        var face = cross(toSun, up)
+        if length(face) < 1e-8 { face = V3(1, 0, 0) }
+        face = normalize(face)
+        var camUp = up - face * dot(up, face)
+        if length(camUp) < 1e-8 { camUp = up }
+        camUp = normalize(camUp)
+        return CameraPose(position: focus + face * distanceKm, lookAt: focus, up: camUp)
     }
 
     /// 2nd+ launch composition for a featured moon: globe ~40% of width, parent in the background.

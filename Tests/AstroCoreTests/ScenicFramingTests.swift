@@ -85,10 +85,10 @@ final class ScenicFramingTests: XCTestCase {
         let d = ScenicFraming.distanceForWidthFill(radiusKm: r, fill: ScenicFraming.pickerArrivalFill, aspect: aspect)
         let fovX = 2 * atan(tan(ScenicFraming.fovY / 2) * aspect)
         let frac = 2 * atan(r / d) / fovX
-        XCTAssertEqual(frac, 0.33, accuracy: 0.01)
-        // Rings (~2.27× the equatorial radius) should span about 75% of the width.
+        XCTAssertEqual(frac, 0.30, accuracy: 0.01)
+        // Rings (~2.27× the equatorial radius) should span about two-thirds of the width.
         let ringFrac = 2 * atan((r * 2.27) / d) / fovX
-        XCTAssertEqual(ringFrac, 0.75, accuracy: 0.04)
+        XCTAssertEqual(ringFrac, 0.68, accuracy: 0.04)
         // Farther than the old close-up (7× radius) so the globe is not huge.
         XCTAssertGreaterThan(d / r, 12)
     }
@@ -273,21 +273,22 @@ final class ScenicFramingTests: XCTestCase {
     }
 
 
-    func testPickerPlanetArrivalIsSunlit() {
+    func testPickerPlanetArrivalIsHalfLit() {
         let st = Ephemeris.state(jd: 2_461_000)
         let cam = st[.sun] + V3(0, 0, 5e8)
-        for id in Catalog.tourBodyIDs where Catalog.body(id).kind != .moon {
+        for id in Catalog.tourBodyIDs where Catalog.body(id).kind != .moon && Catalog.body(id).kind != .star {
             let d = max(Catalog.body(id).radiusKm * 8, 1_000)
             let pose = ScenicFraming.pickerArrivalPose(id: id, state: st, distanceKm: d,
                                                        fromCamera: cam, fromUp: V3(0, 0, 1))
-            let tour = ScenicFraming.tourStopPose(id: id, state: st, distanceKm: d)
-            XCTAssertEqual(length(pose.position - tour.position), 0, accuracy: 1)
             let dir = normalize(pose.position - st[id])
             let toSun = normalize(st[.sun] - st[id])
             let phase = acos(min(1, max(-1, dot(dir, toSun)))) * 180 / .pi
-            XCTAssertGreaterThan(dot(dir, toSun), 0, "\(id) picker arrival is on the night side")
-            XCTAssertGreaterThan(phase, 15, "\(id) too face-on (\(phase)°)")
-            XCTAssertLessThan(phase, 45, "\(id) phase \(phase)° is outside 20–40°")
+            XCTAssertEqual(phase, 90, accuracy: 8, "\(id) phase \(phase)° should be ~90° (half-lit)")
+            let forward = normalize(pose.lookAt - pose.position)
+            let right = cross(forward, normalize(pose.up))
+            XCTAssertGreaterThan(dot(toSun, right), 0, "\(id) lit side should be on the right")
+            // Terminator vertical: the Sun direction is horizontal in camera space.
+            XCTAssertLessThan(abs(dot(toSun, normalize(pose.up))), 0.2, "\(id) terminator is not vertical")
         }
     }
 
