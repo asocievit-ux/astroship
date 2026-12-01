@@ -174,6 +174,17 @@ public enum Catalog {
 
     public static func body(_ id: BodyID) -> Body { all[id.rawValue] }
 
+    /// Every planet, moon and dwarf planet in the catalog (no Sun, comets). The live tour
+    /// visits each of these once per shuffled cycle. Count is 35 with the current catalog.
+    public static var tourBodyIDs: [BodyID] {
+        all.compactMap { body in
+            switch body.kind {
+            case .planet, .moon, .dwarf: return body.id
+            default: return nil
+            }
+        }
+    }
+
     public static func moons(of id: BodyID) -> [Body] { all.filter { $0.parent == id && $0.kind == .moon } }
 
     /// Orbital period in days, for info panels and trail lengths.

@@ -106,4 +106,18 @@ final class EphemerisTests: XCTestCase {
             }
         }
     }
+
+    func testTourVisitsEveryPlanetMoonAndDwarfOnce() {
+        let ids = Catalog.tourBodyIDs
+        XCTAssertEqual(ids.count, 35, "tour must visit every catalog planet, moon and dwarf once per cycle")
+        XCTAssertEqual(Set(ids).count, 35, "tour bodies must be unique")
+        let byKind = Dictionary(grouping: Catalog.all, by: { $0.kind })
+        let expected = (byKind[.planet] ?? []) + (byKind[.moon] ?? []) + (byKind[.dwarf] ?? [])
+        XCTAssertEqual(Set(ids), Set(expected.map(\.id)))
+        XCTAssertFalse(ids.contains(.sun))
+        XCTAssertFalse(ids.contains(.halley))
+        XCTAssertEqual((byKind[.planet] ?? []).count, 8)
+        XCTAssertEqual((byKind[.moon] ?? []).count, 21)
+        XCTAssertEqual((byKind[.dwarf] ?? []).count, 6)
+    }
 }

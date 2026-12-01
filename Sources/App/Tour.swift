@@ -3,10 +3,11 @@ import QuartzCore
 import simd
 import AstroCore
 
-/// Tour mode: a calm, automatic camera journey around planets, moons and dwarf planets.
-/// Each tour shuffles both the opening shot and the order of every stop. UI bars stay hidden;
-/// a tap ends it. Simulation time runs at 1× (LIVE). Settled views always look at a planet,
-/// moon or dwarf — never the Sun alone, the belt, or empty space.
+/// Tour mode: a calm, automatic camera journey around every planet, moon and dwarf planet
+/// in the catalog (35 stops with the current catalog). Each cycle visits every one of those
+/// bodies once, in a fresh random order; when the cycle ends the tour shuffles again and
+/// continues. UI bars stay hidden; a tap ends it. Simulation time runs at 1× (LIVE). Settled
+/// views always look at a planet, moon or dwarf — never the Sun alone, the belt, or empty space.
 ///
 /// Between stops the camera flies quickly through space (ease-in, fast middle, then a long ease-out
 /// so the next body is visible from far away and grows gradually). At every stop the camera keeps
@@ -28,16 +29,9 @@ enum TourStop: Equatable {
         return b.map { .body($0) } + [.belt] + after.map { .body($0) }
     }()
 
-    /// Planets, moons and dwarf planets only (no Sun, belt or comets).
-    static var tourBodies: [TourStop] {
-        all.compactMap { stop in
-            guard case .body(let id) = stop else { return nil }
-            switch Catalog.body(id).kind {
-            case .planet, .moon, .dwarf: return stop
-            default: return nil
-            }
-        }
-    }
+    /// Planets, moons and dwarf planets only (no Sun, belt or comets), taken from the catalog
+    /// so a newly added body is included automatically. Currently 35 stops.
+    static var tourBodies: [TourStop] { Catalog.tourBodyIDs.map { .body($0) } }
 
     var focus: BodyID { if case .body(let id) = self { return id }; return .sun }
 
@@ -56,11 +50,10 @@ enum TourLeg: Equatable {
     case scenic(ScenicShot)
     case stop(TourStop)
 
-    /// A fresh shuffled course: random first shot, random order of every remaining stop.
+    /// One cycle: every catalog planet, moon and dwarf, each once, in random order.
+    /// Scenic compositions are not mixed in, so a body is never skipped or repeated in a cycle.
     static func shuffledCourse() -> [TourLeg] {
-        let scenic = ScenicFraming.tourShots.map { TourLeg.scenic($0) }
-        let bodies = TourStop.tourBodies.map { TourLeg.stop($0) }
-        return (scenic + bodies).shuffled()
+        TourStop.tourBodies.map { TourLeg.stop($0) }.shuffled()
     }
 
     var focus: BodyID {
@@ -211,9 +204,14 @@ final class TourDirector {
         if debugFlyHold == nil, stopStart > 0, now - stopStart >= Self.stopSeconds {
             index += 1
             if index >= course.count {
-                stop()
-                model.endTour(finished: true)
-                return
+                // Loop: a new shuffle of every catalog body, avoiding an immediate repeat.
+                let last = course.last
+                var next = TourLeg.shuffledCourse()
+                if let last, next.first == last, next.count > 1 {
+                    next.append(next.removeFirst())
+                }
+                course = next
+                index = 0
             }
             begin(course[index], flying: true)
         }
