@@ -103,13 +103,7 @@ public enum ScenicFraming {
         if length(right) < 1e-8 { right = V3(1, 0, 0) }
         right = normalize(right)
         up = normalize(cross(right, toSun))
-        // Camera on the sunward side, rotated around `up` by `angle` (positive -> sun to the left, terminator on the right).
-        let inward = -toSun   // from the body, away from the sun? Wait: toSun is body→sun. Camera in front of the lit face is along toSun (between body and sun is the night... NO.
-        // The lit face points toward the sun (toSun). The camera should look at the lit (or half-lit) face,
-        // so the camera sits on the sunward side: position = body + toSun * dist? That would be between body and sun, looking... 
-        // If cam = body + toSun * dist, cam is toward the sun from the body, looking at the body means looking away from the sun, seeing the night side. WRONG.
-        // Camera should be on the opposite side of the sun, or off to the side: cam = body - toSun * dist looks from the "outside" toward the sun, seeing the fully lit face.
-        // For half-lit, cam = body - rotate(toSun, angle).
+        // Camera opposite the Sun (or rotated around `up` by `angle`) so we see the lit / half-lit face.
         let face = normalize(-toSun * cos(angle) + right * sin(angle))
         let cam = body + face * dist
         var pose = CameraPose(position: cam, lookAt: body, up: up)
@@ -189,7 +183,9 @@ public enum ScenicFraming {
             look = moon + toSat * (6_000 + 3_000 * drift) - right * 2_500
         } else {
             let sunDir = normalize(sun - saturn)
-            look = saturn * 0.82 + moon * 0.18 + sunDir * 80_000 - right * 8_000
+            let towardSun = sunDir * 80_000
+            let towardMoon = moon * 0.18
+            look = saturn * 0.82 + towardMoon + towardSun - right * 8_000
         }
         // Slow orbit: a few degrees around Saturn's pole over the minute.
         if drift > 0 {
@@ -236,7 +232,7 @@ public enum ScenicFraming {
         // Place the camera so Enceladus projects above the globe; rings sweep diagonally.
         let up = normalize(toMoon - right * 0.15)
         let toSun = normalize(state[.sun] - saturn)
-        var face = normalize(-toSun * 0.55 + right * 0.7 + pole * 0.35)
+        let face = normalize(-toSun * 0.55 + right * 0.7 + pole * 0.35)
         let cam = saturn + face * dist
         // Look slightly below Saturn so the moon has room above, globe sits centre-left-ish.
         let look = saturn - up * (r * 0.12) + right * (r * 0.08)
@@ -331,7 +327,7 @@ public enum ScenicFraming {
         var up = V3(0, 0, 1) - forward * dot(V3(0, 0, 1), forward)
         if length(up) < 1e-8 { up = V3(0, 1, 0) }
         up = normalize(up)
-        var right = normalize(cross(forward, up))
+        let right = normalize(cross(forward, up))
         // Rotate around forward until the streak is at 45°.
         let ang = atan2(dot(streak, up), dot(streak, right))
         let want = rad(45)

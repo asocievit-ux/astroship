@@ -23,7 +23,7 @@ public enum TourFlight {
         var pos = target + dir * dist
         let liftAmt = sin(.pi * u) * max(d1 * 0.6, 40_000)
         let upHint = length(to.up) > 1e-8 ? normalize(to.up) : V3(0, 0, 1)
-        var lift = upHint - dir * dot(upHint, dir)
+        let lift = upHint - dir * dot(upHint, dir)
         if length(lift) > 1e-8 { pos += normalize(lift) * liftAmt * 0.25 }
         // Look at the destination early so the target is in frame for most of the trip.
         let lookT = smooth(min(1, u / 0.18))
