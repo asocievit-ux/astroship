@@ -10,6 +10,26 @@ public enum TourFlight {
         return min(9.0, max(4.5, 5.0 + 1.15 * log10(max(gap, 1e4) / 1e5)))
     }
 
+    /// Picker / "rocket-nose" approach: look at the target almost immediately, fly mostly
+    /// straight in, and use the same ease-out distance curve so the last stretch is slow.
+    public static func approach(from: CameraPose, to: CameraPose, t: Double) -> CameraPose {
+        let u = min(max(t, 0), 1)
+        let target = to.lookAt
+        let d0 = max(length(from.position - target), 1)
+        let d1 = max(length(to.position - target), 1)
+        let dist = mixDistance(from: d0, to: d1, u: u)
+        let dir0 = length(from.position - target) > 1e-6 ? normalize(from.position - target) : -from.forward
+        let dir1 = length(to.position - target) > 1e-6 ? normalize(to.position - target) : -to.forward
+        let dir = slerpUnit(dir0, dir1, smooth(min(1, u / 0.70)))
+        let pos = target + dir * dist
+        // Point at the destination almost immediately so the body is centred ahead, like a
+        // rocket nose, without a hard cut at t = 0.
+        let lookT = smooth(min(1, u / 0.10))
+        let look = mix(from.lookAt, target, lookT)
+        let up = slerpUnit(from.up, to.up, smooth(u))
+        return CameraPose(position: pos, lookAt: look, up: up)
+    }
+
     public static func interpolate(from: CameraPose, to: CameraPose, t: Double) -> CameraPose {
         let u = min(max(t, 0), 1)
         let target = to.lookAt

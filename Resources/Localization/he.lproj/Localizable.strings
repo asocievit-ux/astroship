@@ -60,6 +60,9 @@
 "common.done" = "סיום";
 "credits.body" = "המיקומים מחושבים במכשיר לפי תאוריות מסלול שפורסמו. מפת הגלקסיה היא איור ולא צילום.";
 "frame.galaxy" = "גלקסיה";
+"frame.helix" = "מסלולים סליליים";
+"frame.orbitDisplay" = "תצוגת מסלולים";
+"frame.solarOrbit" = "מסלולים סביב השמש";
 "frame.sun" = "שמש";
 "galaxy.center" = "מרכז הגלקסיה (Sgr A*)";
 "galaxy.direction" = "כיוון התנועה";

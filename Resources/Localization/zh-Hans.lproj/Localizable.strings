@@ -60,6 +60,9 @@
 "common.done" = "完成";
 "credits.body" = "天体位置根据公开的轨道理论在设备上计算。银河图为示意插图，并非照片。";
 "frame.galaxy" = "银河";
+"frame.helix" = "螺旋轨道";
+"frame.orbitDisplay" = "轨道显示";
+"frame.solarOrbit" = "太阳轨道";
 "frame.sun" = "太阳系";
 "galaxy.center" = "银河系中心（人马座A*）";
 "galaxy.direction" = "前进方向";

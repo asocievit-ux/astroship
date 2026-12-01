@@ -73,6 +73,7 @@ final class AppModel: ObservableObject {
     lazy var tour = TourDirector(model: self)
     @Published var showMusic = false   // Settings > Music pushed (screenshot mode)
     @Published var showTourMusic = false
+    @Published var showOrbitMenu = false
     @Published var showInfo = true
     /// Viewing mode: every bar and card hidden, only the scene. Any tap brings the controls back.
     @Published var viewing = false
@@ -186,6 +187,7 @@ final class AppModel: ObservableObject {
         viewer.scenicCenterOnBody = false
         viewer.customPose = nil
         viewer.fly = nil
+        viewer.approachFly = nil
     }
 
     /// Sleep timer: stop / restart SceneKit rendering (the simulated clock keeps its own time).
@@ -212,6 +214,7 @@ final class AppModel: ObservableObject {
 
     func startTour(course: [TourLeg]? = nil) {
         clearLockedCamera()
+        showOrbitMenu = false
         viewing = true           // hide every bar and card, like viewing mode
         showInfo = false
         touring = true
@@ -273,8 +276,11 @@ final class AppModel: ObservableObject {
     }
 
     func select(_ id: BodyID) {
-        releaseLockedCamera()
-        viewer.flyTo(id)
+        if touring { endTour(finished: false) }
+        showOrbitMenu = false
+        // Capture the current (possibly locked) pose, then fly a rocket-nose approach
+        // that eases out to the wide picker framing. Do not snap via releaseLockedCamera first.
+        viewer.beginApproach(to: id)
         focus = id
         showInfo = true
     }
@@ -291,6 +297,7 @@ final class AppModel: ObservableObject {
         showSettings = false
         showMusic = false
         showPicker = false
+        showOrbitMenu = false
         showGalaxy = false
         showInfo = false
         viewing = true
@@ -325,6 +332,9 @@ final class AppModel: ObservableObject {
     /// Drop the locked Saturn pose, seeding the orbit camera so the view does not jump. The sleep
     /// timer and music keep running.
     func releaseLockedCamera() {
+        if let (pose, id) = viewer.cancelApproach() {
+            seedOrbit(from: pose, focus: id)
+        }
         if viewer.scenicShot != nil || viewer.customPose != nil {
             if let shot = viewer.scenicShot {
                 let st = Ephemeris.state(jd: viewer.clock.jd)
@@ -355,6 +365,7 @@ final class AppModel: ObservableObject {
             viewer.yaw = atan2(rel.x, rel.z)
         }
         viewer.fly = nil
+        viewer.approachFly = nil
     }
 
     func releaseSleepFraming() {
@@ -371,6 +382,7 @@ final class AppModel: ObservableObject {
             viewer.yaw = atan2(rel.x, rel.z)
         }
         viewer.fly = nil
+        viewer.approachFly = nil
         viewer.sleepFraming = false
     }
 
@@ -384,6 +396,17 @@ final class AppModel: ObservableObject {
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.8)) { sleepMessageVisible = false }
         }
+    }
+
+    /// Top-bar tornado menu: show the galactic helix trails, or the Sun-centred orbit ellipses.
+    func setOrbitDisplay(_ mode: FrameMode) {
+        self.mode = mode
+        if mode == .galactic {
+            options.trails = true
+        } else {
+            options.orbits = true
+        }
+        showOrbitMenu = false
     }
 
     // MARK: Time
@@ -487,6 +510,30 @@ final class AppModel: ObservableObject {
             viewer.focus = .sun; focus = .sun
             viewer.distanceKm = 2.2e9; viewer.yaw = 1.9; viewer.pitch = 0.45
             mode = .galactic
+        case "helix":
+            applyOpeningView()
+            viewing = false
+            setOrbitDisplay(.galactic)
+            return
+        case "solarorbit":
+            viewer.focus = .sun; focus = .sun
+            viewer.distanceKm = 1.25e9
+            viewer.yaw = 0.45
+            viewer.pitch = 0.72
+            viewing = false
+            showInfo = false
+            setOrbitDisplay(.heliocentric)
+            return
+        case "orbitmenu":
+            viewer.focus = .sun; focus = .sun
+            viewer.distanceKm = 1.25e9
+            viewer.yaw = 0.45
+            viewer.pitch = 0.72
+            viewing = false
+            showInfo = false
+            setOrbitDisplay(.heliocentric)
+            showOrbitMenu = true
+            return
         case "galaxy":
             showGalaxy = true
         case "opening":
@@ -643,6 +690,33 @@ final class AppModel: ObservableObject {
             return
         case "sleepmsg":
             startSleepMode(showMessage: true, holdMessage: true)
+            return
+        case "picksaturn":
+            // Arrived picker framing of Saturn: globe ~1/3 of the width, rings ~75–80%,
+            // plenty of black space. Bars visible, time at 1× LIVE.
+            viewing = false
+            showInfo = false
+            mode = .heliocentric
+            options.orbits = false
+            options.trails = false
+            let st = Ephemeris.state(jd: viewer.clock.jd)
+            let d = ViewerState.arrivalDistance(.saturn, viewSize: viewer.viewSize)
+            let pose = ScenicFraming.arrivalPose(focus: st[.saturn], sun: st[.sun], distanceKm: d)
+            seedOrbit(from: pose, focus: .saturn)
+            setRate(1)
+            return
+        case "pickfly":
+            // Mid final-approach of a picker flight (Sun overview → Jupiter), held in the ease-out.
+            viewing = false
+            showInfo = false
+            mode = .heliocentric
+            options.orbits = false
+            viewer.focus = .sun; focus = .sun
+            viewer.distanceKm = 5.5e8
+            viewer.yaw = 0.4
+            viewer.pitch = 0.9
+            viewer.beginApproach(to: .jupiter, hold: 0.78)
+            focus = .jupiter
             return
         case "picker":
             showPicker = true

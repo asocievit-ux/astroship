@@ -9,8 +9,8 @@ import AstroCore
 /// moon or dwarf — never the Sun alone, the belt, or empty space.
 ///
 /// Between stops the camera flies quickly through space (ease-in, fast middle, then a long ease-out
-/// so the next body is visible from far away and grows gradually). During a stop the camera drifts
-/// slowly.
+/// so the next body is visible from far away and grows gradually). At every stop the camera keeps
+/// moving — a slow orbit and slight dolly around the centred body — so the view is never frozen.
 enum TourStop: Equatable {
     case body(BodyID)
     case belt
@@ -198,25 +198,10 @@ final class TourDirector {
                 apply(TourFlight.interpolate(from: a, to: b, t: u), focus: leg.focus)
             }
         } else {
-            // Settled: slow drift for cinematic shots; gentle orbit for body stops.
+            // Settled: keep moving for the whole stop (constant-rate orbit + slight dolly),
+            // always looking at the centred planet, moon or dwarf.
             let t = now - stopStart
-            switch leg {
-            case .scenic(let shot):
-                let drift = min(1, t / Self.stopSeconds)
-                applyScenic(shot, drift: drift)
-            case .stop(let s):
-                let ease = TourFlight.smooth(min(1, t / Self.stopSeconds))
-                model.viewer.yaw = yaw0 + 2 * .pi / 3 * ease
-                let basePitch = s == .belt ? 0.42 : 0.22
-                model.viewer.pitch = basePitch + 0.12 * sin(t / Self.stopSeconds * 2 * .pi)
-                let k = TourFlight.smooth(min(1, t / Self.stopSeconds))
-                let d = s.distanceKm * (1 - (1 - s.closeFactor) * k)
-                model.viewer.distanceKm = max(d, ViewerState.minDistance(s.focus) * 1.2)
-                model.viewer.customPose = nil
-                model.viewer.scenicShot = nil
-                model.viewer.scenicDrift = 0
-                model.viewer.scenicCenterOnBody = false
-            }
+            apply(settledPose(leg, state: st, t: t), focus: leg.focus)
         }
 
         if debugFlyHold == nil, stopStart > 0, now - stopStart >= Self.stopSeconds {
@@ -228,6 +213,38 @@ final class TourDirector {
             }
             begin(course[index], flying: true)
         }
+    }
+
+    /// About 2° per second (~120° over a one-minute stop), never easing to a halt.
+    private static let settledOrbitRate = 2.0 * .pi / 180
+
+    private func settledPose(_ leg: TourLeg, state: EphemerisState, t: Double) -> CameraPose {
+        let base: CameraPose
+        let focusP: V3
+        switch leg {
+        case .scenic(let shot):
+            base = ScenicFraming.tourPose(shot, state: state, drift: 0)
+            focusP = state[ScenicFraming.focus(of: shot)]
+        case .stop(let s):
+            base = bodyArrivalPose(s, state: state)
+            focusP = state[s.focus]
+        }
+        // Slow inward 12% plus a tiny continuous breath so distance never quite freezes.
+        let dolly = 1 - 0.12 * (1 - exp(-t / 28)) + 0.02 * sin(t * 0.35)
+        return Self.orbit(base, around: focusP, angle: t * Self.settledOrbitRate, dolly: dolly, up: base.up)
+    }
+
+    private static func orbit(_ pose: CameraPose, around focus: V3, angle: Double, dolly: Double, up: V3) -> CameraPose {
+        var r = pose.position - focus
+        var axis = length(up) > 1e-8 ? normalize(up) : V3(0, 0, 1)
+        if length(r) < 1e-6 { return CameraPose(position: pose.position, lookAt: focus, up: axis) }
+        if abs(dot(normalize(r), axis)) > 0.98 {
+            axis = normalize(cross(axis, abs(axis.x) < 0.9 ? V3(1, 0, 0) : V3(0, 1, 0)))
+        }
+        let c = cos(angle), s = sin(angle)
+        r = r * c + cross(axis, r) * s + axis * dot(axis, r) * (1 - c)
+        r = r * dolly
+        return CameraPose(position: focus + r, lookAt: focus, up: axis)
     }
 
     private func pose(_ leg: TourLeg, state: EphemerisState, drift: Double) -> CameraPose {
@@ -276,6 +293,7 @@ final class TourDirector {
         model.viewer.focus = focus
         model.focus = focus
         model.viewer.fly = nil
+        model.viewer.approachFly = nil
         model.viewer.scenicShot = nil
         model.viewer.scenicDrift = 0
         model.viewer.scenicCenterOnBody = false
@@ -289,6 +307,7 @@ final class TourDirector {
         model.viewer.focus = ScenicFraming.focus(of: shot)
         model.focus = model.viewer.focus
         model.viewer.fly = nil
+        model.viewer.approachFly = nil
         model.viewer.customPose = nil
         model.viewer.scenicShot = shot
         model.viewer.scenicDrift = drift
@@ -309,6 +328,7 @@ final class TourDirector {
             model.viewer.yaw = atan2(scene.x, scene.z)
         }
         model.viewer.fly = nil
+        model.viewer.approachFly = nil
         model.viewer.customPose = nil
     }
 }

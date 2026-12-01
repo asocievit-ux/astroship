@@ -462,10 +462,18 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         let sunRel = containers[BodyID.sun.rawValue].simdPosition
         sunLight.simdPosition = sunRel
 
-        // Camera: tour / launch / sleep may supply an explicit ecliptic pose; otherwise orbit the focus.
+        // Camera: tour / launch / sleep / picker approach may supply an explicit ecliptic pose;
+        // otherwise orbit the focus.
         let camPos: SIMD3<Float>
         let zNear: Double
         let locked: CameraPose? = {
+            if let pose = state.approachPose(now: now) {
+                if state.approachHold == nil, let fly = state.approachFly,
+                   now - fly.start >= fly.duration {
+                    state.finishApproach(pose, at: st)
+                }
+                return pose
+            }
             if let p = state.customPose { return p }
             if state.sleepFraming {
                 let p = SleepFraming.pose(sun: st[.sun], saturn: st[.saturn])

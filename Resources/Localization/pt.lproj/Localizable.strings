@@ -60,6 +60,9 @@
 "common.done" = "OK";
 "credits.body" = "As posições são calculadas no aparelho a partir de teorias orbitais publicadas. O mapa da galáxia é uma ilustração, não uma fotografia.";
 "frame.galaxy" = "Galáxia";
+"frame.helix" = "Órbitas helicoidais";
+"frame.orbitDisplay" = "Exibição das órbitas";
+"frame.solarOrbit" = "Órbitas solares";
 "frame.sun" = "Solar";
 "galaxy.center" = "Centro galáctico (Sgr A*)";
 "galaxy.direction" = "Direção do movimento";

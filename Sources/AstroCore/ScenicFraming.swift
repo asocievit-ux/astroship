@@ -82,10 +82,27 @@ public enum ScenicFraming {
     /// Typical portrait aspect (width / height).
     public static let portraitAspect = 9.0 / 19.5
 
-    public static func distanceForWidthFill(radiusKm: Double, fill: Double) -> Double {
-        let fovX = 2 * atan(tan(fovY / 2) * portraitAspect)
+    /// Picker-arrival framing: the globe fills this fraction of the screen width
+    /// (Saturn's rings then span roughly 75–80%).
+    public static let pickerArrivalFill = 0.33
+
+    public static func distanceForWidthFill(radiusKm: Double, fill: Double, aspect: Double = portraitAspect) -> Double {
+        let fovX = 2 * atan(tan(fovY / 2) * max(aspect, 0.05))
         let half = max(fovX * fill / 2, 1e-4)
         return radiusKm / tan(half)
+    }
+
+    /// Sunward three-quarter view used as the destination of a body-picker flight.
+    public static func arrivalPose(focus: V3, sun: V3, distanceKm: Double) -> CameraPose {
+        let toSun = length(sun - focus) > 1 ? normalize(sun - focus) : V3(1, 0, 0)
+        let pole = V3(0, 0, 1)
+        var right = cross(toSun, pole)
+        if length(right) < 1e-8 { right = V3(1, 0, 0) }
+        right = normalize(right)
+        let up = normalize(cross(right, toSun))
+        let pitch = 0.28
+        let face = normalize(-toSun * cos(pitch) * 0.6 + right * 0.75 + up * sin(pitch))
+        return CameraPose(position: focus + face * distanceKm, lookAt: focus, up: up)
     }
 
     enum Terminator { case left, right, slightRight, full }

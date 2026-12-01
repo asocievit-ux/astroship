@@ -60,6 +60,9 @@
 "common.done" = "Done";
 "credits.body" = "Positions are calculated on the device from published orbital theories. The galaxy map is an illustration, not a photograph.";
 "frame.galaxy" = "Galaxy";
+"frame.helix" = "Helical orbits";
+"frame.orbitDisplay" = "Orbit display";
+"frame.solarOrbit" = "Solar orbits";
 "frame.sun" = "Solar";
 "galaxy.center" = "Galactic center (Sgr A*)";
 "galaxy.direction" = "Direction of travel";

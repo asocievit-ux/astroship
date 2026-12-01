@@ -1,4 +1,5 @@
 import XCTest
+import Foundation
 import simd
 @testable import AstroCore
 
@@ -77,4 +78,33 @@ final class ScenicFramingTests: XCTestCase {
             XCTAssertLessThan(miss, 1, "\(shot) tour look-at is not on the focused body")
         }
     }
+
+    func testPickerArrivalFillsAboutAThirdOfTheWidth() {
+        let aspect = 960.0 / 2079.0
+        let r = 60_268.0  // Saturn's visual equatorial radius
+        let d = ScenicFraming.distanceForWidthFill(radiusKm: r, fill: ScenicFraming.pickerArrivalFill, aspect: aspect)
+        let fovX = 2 * atan(tan(ScenicFraming.fovY / 2) * aspect)
+        let frac = 2 * atan(r / d) / fovX
+        XCTAssertEqual(frac, 0.33, accuracy: 0.01)
+        // Rings (~2.27× the equatorial radius) should span about 75% of the width.
+        let ringFrac = 2 * atan((r * 2.27) / d) / fovX
+        XCTAssertEqual(ringFrac, 0.75, accuracy: 0.04)
+        // Farther than the old close-up (7× radius) so the globe is not huge.
+        XCTAssertGreaterThan(d / r, 12)
+    }
+
+    func testApproachLooksAtTheTargetEarly() {
+        let from = CameraPose(position: V3(1e8, 0, 0), lookAt: V3(0, 0, 0), up: V3(0, 0, 1))
+        let to = CameraPose(position: V3(20_000, 0, 0), lookAt: V3(0, 0, 0), up: V3(0, 0, 1))
+        let mid = TourFlight.approach(from: from, to: to, t: 0.20)
+        let ahead = normalize(mid.lookAt - mid.position)
+        let toTarget = normalize(V3(0, 0, 0) - mid.position)
+        XCTAssertGreaterThan(dot(ahead, toTarget), 0.98, "approach should already look at the target")
+        let d60 = length(TourFlight.approach(from: from, to: to, t: 0.60).position - to.lookAt)
+        let d90 = length(TourFlight.approach(from: from, to: to, t: 0.90).position - to.lookAt)
+        let d100 = length(TourFlight.approach(from: from, to: to, t: 1).position - to.lookAt)
+        XCTAssertGreaterThan(d60 - d90, d90 - d100, "final approach should decelerate")
+        XCTAssertEqual(d100, 20_000, accuracy: 1)
+    }
 }
+

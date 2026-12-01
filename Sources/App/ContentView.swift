@@ -143,7 +143,7 @@ struct TopBar: View {
             .glass()
             .layoutPriority(2)
             Spacer(minLength: 4)
-            // All top controls in one row: mode switch (Saturn = heliocentric, helix = galactic) | tour,
+            // All top controls in one row: orbit-display menu (tornado) | tour,
             // galaxy map, settings (far right). Viewing mode moved to the bottom bar (eye).
             HStack(spacing: 2) {
                 ModeToggle(embedded: true)
@@ -166,29 +166,75 @@ struct TopBar: View {
     }
 }
 
-/// Heliocentric / galactic switch as two icons (sun / helix), labelled for VoiceOver.
+/// Tornado button: a compact popover to pick the orbit display (helical galactic trails
+/// or Sun-centred ellipses). The button icon (tornado / Saturn) and highlight follow the choice.
 struct ModeToggle: View {
     @EnvironmentObject var model: AppModel
     var embedded = false
+
     var body: some View {
-        let row = HStack(spacing: 2) {
-            seg(.heliocentric, nil, L("frame.sun"))
-            seg(.galactic, "tornado", L("frame.galaxy"))
-        }
-        if embedded { row } else { row.padding(3).glass() }
-    }
-    private func seg(_ m: FrameMode, _ icon: String?, _ label: String) -> some View {
-        let on = model.mode == m
-        return Button { model.mode = m } label: {
+        let galactic = model.mode == .galactic
+        let btn = Button { model.showOrbitMenu = true } label: {
             Group {
-                if let icon { Image(systemName: icon).font(.system(size: 16, weight: .regular)) }
-                else { SaturnGlyph(ring: on ? Color.black : Color.white.opacity(0.9)) }
+                if galactic {
+                    Image(systemName: "tornado").font(.system(size: 16, weight: .regular))
+                } else {
+                    SaturnGlyph(ring: Color.black.opacity(0.9))
+                }
             }
-                .frame(width: 36, height: 34)
-                .foregroundStyle(on ? Color.black : Color.white)
-                .background(on ? Color.white.opacity(0.9) : Color.clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .frame(width: 36, height: 34)
+            .foregroundStyle(Color.black)
+            .background(Color.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .accessibilityLabel(label)
+        .accessibilityLabel(L("frame.orbitDisplay"))
+        .accessibilityValue(galactic ? L("frame.helix") : L("frame.solarOrbit"))
+        .popover(isPresented: $model.showOrbitMenu, arrowEdge: .bottom) {
+            OrbitDisplayMenu()
+                .environmentObject(model)
+                .presentationCompactAdaptation(.popover)
+        }
+        if embedded { btn } else { btn.padding(3).glass() }
+    }
+}
+
+struct OrbitDisplayMenu: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            row(.galactic, "tornado", L("frame.helix"))
+            row(.heliocentric, nil, L("frame.solarOrbit"))
+        }
+        .padding(.vertical, 6)
+        .frame(minWidth: 220)
+        .accessibilityLabel(L("frame.orbitDisplay"))
+    }
+
+    private func row(_ mode: FrameMode, _ icon: String?, _ title: String) -> some View {
+        let on = model.mode == mode
+        return Button { model.setOrbitDisplay(mode) } label: {
+            HStack(spacing: 10) {
+                Group {
+                    if let icon {
+                        Image(systemName: icon).font(.system(size: 15, weight: .regular))
+                    } else {
+                        SaturnGlyph(ring: Color.primary).frame(width: 18, height: 16)
+                    }
+                }
+                .frame(width: 22)
+                Text(title).font(.body)
+                Spacer(minLength: 12)
+                if on {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 14, weight: .semibold))
+                }
+            }
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(title)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

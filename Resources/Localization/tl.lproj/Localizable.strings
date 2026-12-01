@@ -60,6 +60,9 @@
 "common.done" = "Tapos";
 "credits.body" = "Kinakalkula sa device ang mga posisyon mula sa nailathalang teorya ng orbit. Ang mapa ng galaxy ay ilustrasyon, hindi litrato.";
 "frame.galaxy" = "Galaxy";
+"frame.helix" = "Mga spiral na orbit";
+"frame.orbitDisplay" = "Pagpakita ng orbit";
+"frame.solarOrbit" = "Mga orbit sa Araw";
 "frame.sun" = "Araw";
 "galaxy.center" = "Gitna ng galaxy (Sgr A*)";
 "galaxy.direction" = "Direksyon ng paglalakbay";

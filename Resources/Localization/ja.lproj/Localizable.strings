@@ -60,6 +60,9 @@
 "common.done" = "完了";
 "credits.body" = "天体の位置は公開されている軌道理論から端末内で計算しています。銀河の図はイラストで、写真ではありません。";
 "frame.galaxy" = "銀河を進む";
+"frame.helix" = "螺旋軌道";
+"frame.orbitDisplay" = "軌道の表示";
+"frame.solarOrbit" = "太陽軌道";
 "frame.sun" = "太陽中心";
 "galaxy.center" = "銀河中心（いて座A*）";
 "galaxy.direction" = "進む向き";
