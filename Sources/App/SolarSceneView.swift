@@ -82,6 +82,7 @@ struct SolarSceneView: UIViewRepresentable {
             if SleepTimer.shared.asleep { SleepTimer.shared.wake(); return }   // sleeping: a tap only wakes up
             if model.touring { model.endTour(); return }         // tour: a tap ends it, controls come back
             if model.sleepMessageVisible { model.dismissSleepMessage() }
+            if model.showOrbitMenu { model.showOrbitMenu = false; return }
             if model.viewing { model.viewing = false; return }   // viewing mode: a tap only restores the controls
             guard let v = g.view as? SCNView else { return }
             let p = g.location(in: v)

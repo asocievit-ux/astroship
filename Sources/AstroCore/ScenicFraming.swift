@@ -100,8 +100,9 @@ public enum ScenicFraming {
         if length(right) < 1e-8 { right = V3(1, 0, 0) }
         right = normalize(right)
         let up = normalize(cross(right, toSun))
-        let pitch = 0.28
-        let face = normalize(-toSun * cos(pitch) * 0.6 + right * 0.75 + up * sin(pitch))
+        // Dayside three-quarter, modestly above the ecliptic so Saturn's rings open
+        // as a wide ellipse (not a face-on disc) and the globe is sunlit.
+        let face = normalize(toSun * 0.55 + right * 0.72 + up * 0.32)
         return CameraPose(position: focus + face * distanceKm, lookAt: focus, up: up)
     }
 

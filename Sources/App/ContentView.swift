@@ -155,14 +155,15 @@ struct TopBar: View {
                 #if os(visionOS)
                 ImmersiveToggle()
                 #endif
-                IconButton(system: "hurricane", label: L("galaxy.title"), embedded: true) { model.showGalaxy = true }
-                IconButton(system: "gearshape", label: L("settings.title"), embedded: true) { model.showSettings = true }
+                IconButton(system: "hurricane", label: L("galaxy.title"), embedded: true) { model.showOrbitMenu = false; model.showGalaxy = true }
+                IconButton(system: "gearshape", label: L("settings.title"), embedded: true) { model.showOrbitMenu = false; model.showSettings = true }
             }
             .padding(3)
             .glass()
             .layoutPriority(1)
         }
         .padding(.top, 6)
+        .zIndex(10)
     }
 }
 
@@ -174,7 +175,7 @@ struct ModeToggle: View {
 
     var body: some View {
         let galactic = model.mode == .galactic
-        let btn = Button { model.showOrbitMenu = true } label: {
+        let btn = Button { model.showOrbitMenu.toggle() } label: {
             Group {
                 if galactic {
                     Image(systemName: "tornado").font(.system(size: 16, weight: .regular))
@@ -188,11 +189,14 @@ struct ModeToggle: View {
         }
         .accessibilityLabel(L("frame.orbitDisplay"))
         .accessibilityValue(galactic ? L("frame.helix") : L("frame.solarOrbit"))
-        .popover(isPresented: $model.showOrbitMenu, arrowEdge: .bottom) {
-            OrbitDisplayMenu()
-                .environmentObject(model)
-                .presentationCompactAdaptation(.popover)
+        .overlay(alignment: .topTrailing) {
+            if model.showOrbitMenu {
+                OrbitDisplayMenu()
+                    .environmentObject(model)
+                    .offset(y: 42)
+            }
         }
+        .zIndex(model.showOrbitMenu ? 20 : 0)
         if embedded { btn } else { btn.padding(3).glass() }
     }
 }
@@ -207,6 +211,8 @@ struct OrbitDisplayMenu: View {
         }
         .padding(.vertical, 6)
         .frame(minWidth: 220)
+        .glass()
+        .shadow(color: .black.opacity(0.45), radius: 16, y: 6)
         .accessibilityLabel(L("frame.orbitDisplay"))
     }
 
