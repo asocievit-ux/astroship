@@ -713,7 +713,7 @@ final class UFOField {
             if dlen > 1e-8 {
                 s.beam.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: dirS / dlen)
             }
-            let thick = max(sphereR * 0.035, 2_000) / SolarRenderer.unitKm
+            let thick = max(sphereR * 0.016, 1_200) / SolarRenderer.unitKm
             s.beam.simdScale = SIMD3<Float>(Float(thick), Float(max(len, 1e-6)), Float(thick))
             siphons[i] = s
         }

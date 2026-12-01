@@ -317,11 +317,13 @@ final class ViewerState: @unchecked Sendable {
             let duration = TourFlight.duration(from: fromPose, to: toPose)
             let id = entity.focus
             var dir = toPose.position - toPose.lookAt
-            if length(dir) < 1 { dir = toPose.position - st[id] }
-            if length(dir) < 1 { dir = V3(1, 0, 0) }
+            // UFO observe distances are often tens of metres; a 1 km floor would
+            // fall back to the parent body and hide the craft.
+            if length(dir) < 1e-9 { dir = toPose.position - st[id] }
+            if length(dir) < 1e-9 { dir = V3(1, 0, 0) }
             _followId = nil
             _approachFly = ApproachFly(from: fromPose, toId: id, arrivalDir: normalize(dir),
-                                       arrivalDistance: max(length(dir), 1),
+                                       arrivalDistance: max(length(dir), 1e-6),
                                        arrivalUp: toPose.up,
                                        start: now, duration: duration, hold: hold,
                                        ufoEntity: entity)
@@ -354,10 +356,10 @@ final class ViewerState: @unchecked Sendable {
             let st = Ephemeris.state(jd: clock.jd)
             let pose = UFOSpots.pose(spot, now: CACurrentMediaTime(), state: st, pinned: true)
             var dir = pose.position - pose.lookAt
-            if length(dir) < 1 { dir = pose.position - st[spot.focus] }
-            if length(dir) < 1 { dir = V3(1, 0, 0) }
+            if length(dir) < 1e-9 { dir = pose.position - st[spot.focus] }
+            if length(dir) < 1e-9 { dir = V3(1, 0, 0) }
             _followDir = normalize(dir)
-            _followDistance = max(length(dir), 1)
+            _followDistance = max(length(dir), 1e-6)
             _followUp = length(pose.up) > 1e-8 ? pose.up : V3(0, 0, 1)
             seedOrbitLocked(from: pose, focus: spot.focus, state: st)
             // Keep the follow lock around the anomaly (seedOrbitLocked does not clear it).
@@ -391,15 +393,15 @@ final class ViewerState: @unchecked Sendable {
             let id = _approachFly?.toId ?? _focus
             let body = st[id]
             var dir = pose.position - body
-            if length(dir) < 1, let fly = _approachFly { dir = fly.arrivalDir * fly.arrivalDistance }
-            if length(dir) < 1 { dir = V3(1, 0, 0) }
+            if length(dir) < 1e-9, let fly = _approachFly { dir = fly.arrivalDir * fly.arrivalDistance }
+            if length(dir) < 1e-9 { dir = V3(1, 0, 0) }
             _followId = id
             // Follow the anomaly itself (look-at = entity), not the parent body.
             let look = pose.lookAt
             var fdir = pose.position - look
-            if length(fdir) < 1 { fdir = dir }
+            if length(fdir) < 1e-9 { fdir = dir }
             _followDir = normalize(fdir)
-            _followDistance = max(length(fdir), 1)
+            _followDistance = max(length(fdir), 1e-6)
             _followUp = length(pose.up) > 1e-8 ? pose.up : (_approachFly?.arrivalUp ?? V3(0, 0, 1))
             _ufoEntity = _approachFly?.ufoEntity
             _ufoSpot = _ufoEntity?.spot
@@ -453,7 +455,7 @@ final class ViewerState: @unchecked Sendable {
             guard _ufoView else { return }
             _ufoView = false
             _followDir = _ufoViewRestoreDir
-            _followDistance = max(_ufoViewRestoreDistance, 1)
+            _followDistance = max(_ufoViewRestoreDistance, 1e-6)
             _followUp = _ufoViewRestoreUp
             if let entity = _ufoEntity { _followId = entity.focus }
         }
@@ -466,12 +468,12 @@ final class ViewerState: @unchecked Sendable {
             _ufoViewRestoreDistance = _followDistance
             _ufoViewRestoreUp = _followUp
             var d = pose.position - pose.lookAt
-            if length(d) < 1 { d = _followDir * max(_followDistance, 1) }
+            if length(d) < 1e-9 { d = _followDir * max(_followDistance, 1e-6) }
             _ufoViewRestoreDir = normalize(d)
-            _ufoViewRestoreDistance = max(length(d), 1)
+            _ufoViewRestoreDistance = max(length(d), 1e-6)
         } else {
             _ufoViewRestoreDir = _followDir
-            _ufoViewRestoreDistance = max(_followDistance, 1)
+            _ufoViewRestoreDistance = max(_followDistance, 1e-6)
             _ufoViewRestoreUp = _followUp
         }
         if let tr = _ufoTracks.first(where: { $0.entity == entity }) {

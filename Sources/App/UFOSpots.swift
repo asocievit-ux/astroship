@@ -45,11 +45,13 @@ enum UFOSpots {
                      pinned: Bool = true) -> CameraPose {
         switch spot {
         case .cydonia:
-            return surfacePose(id: .mars, lat: 40.75, lonEast: -9.46, altitude: 55, state: st)
+            return cydoniaPose(state: st)
         case .moonBase:
-            return surfacePose(id: .moon, lat: -15.0, lonEast: 178.0, altitude: 6, state: st)
+            return surfacePose(id: .moon, lat: -15.0, lonEast: 178.0, altitude: 1.8, state: st,
+                               oblique: true)
         case .phobosMonolith:
-            return surfacePose(id: .phobos, lat: 7.4, lonEast: -159.6, altitude: 1.6, state: st)
+            return surfacePose(id: .phobos, lat: 7.4, lonEast: -159.6, altitude: 0.40, state: st,
+                               oblique: true)
         case .apollo:
             return clusterPose(center: apolloCenter(now: now, st: st, pinned: pinned),
                                focus: st[.moon], sun: st[.sun], distance: 0.8, side: 0.25)
@@ -58,8 +60,8 @@ enum UFOSpots {
             let earth = st[.earth]
             let sep = p - earth
             var side = cross(sep, st[.sun] - earth)
-            if length(side) < 1 { side = cross(sep, V3(0, 0, 1)) }
-            if length(side) < 1 { side = V3(1, 0, 0) }
+            if length(side) < 1e-8 { side = cross(sep, V3(0, 0, 1)) }
+            if length(side) < 1e-8 { side = V3(1, 0, 0) }
             side = normalize(side)
             let cam = p + normalize(sep) * 0.04 + side * 0.14 + normalize(st[.sun] - p) * 0.04
             return CameraPose(position: cam, lookAt: p, up: V3(0, 0, 1))
@@ -74,7 +76,7 @@ enum UFOSpots {
             let sun = st[.sun]
             var side = perp(axis, p - sun)
             if length(side) < 1e-8 { side = perp(axis, V3(0, 0, 1)) }
-            let cam = p + normalize(side) * 2.4 + normalize(axis) * 0.3
+            let cam = p + normalize(side) * 1.15 + normalize(axis) * 0.18 + normalize(p - sun) * 0.15
             return CameraPose(position: cam, lookAt: p, up: V3(0, 0, 1))
         case .sts75:
             let c = sts75Center(now: now, st: st, pinned: pinned)
@@ -190,7 +192,7 @@ enum UFOSpots {
         let moon = st[.moon]
         let toSun = st[.sun] - moon
         var right = cross(toSun, V3(0, 0, 1))
-        if length(right) < 1 { right = V3(1, 0, 0) }
+        if length(right) < 1e-8 { right = V3(1, 0, 0) }
         right = normalize(right)
         let up = normalize(cross(right, toSun))
         let t = pinned ? 0.4 : now * 0.07
@@ -238,29 +240,62 @@ enum UFOSpots {
     // MARK: Camera helpers
 
     private static func surfacePose(id: BodyID, lat: Double, lonEast: Double, altitude: Double,
-                                    state st: EphemerisState) -> CameraPose {
+                                    state st: EphemerisState, oblique: Bool = false) -> CameraPose {
         let R = Ephemeris.orientation(id, state: st)
         let local = localSurface(id: id, lat: lat, lonEast: lonEast, altitude: 0)
         let nLocal = outwardNormal(id: id, local: local)
         let p = st[id] + R * local
         let n = R * nLocal
         let sunDir = normalize(st[.sun] - p)
-        // Face the formation (along the outward normal). Stay close so the feature is large.
+        // Prefer a sunlit, slightly oblique view so relief and modules read as 3D.
         var view = n
-        if dot(n, sunDir) > 0.05 {
+        if oblique {
+            var sunH = sunDir - n * dot(sunDir, n)
+            if length(sunH) < 1e-8 { sunH = R * V3(1, 0, 0) } else { sunH = normalize(sunH) }
+            // ~28° elevation, looking across the sun-lit side (low sun, long shadows).
+            view = normalize(-sunH * 0.88 + n * 0.48)
+        } else if dot(n, sunDir) > 0.05 {
             view = normalize(n * 0.92 + sunDir * 0.18)
+        } else {
+            view = normalize(n * 0.75 + sunDir * 0.40)
         }
-        let cam = p + view * altitude
-        let north = R * V3(0, 0, 1)
-        return CameraPose(position: cam, lookAt: p + n * 0.04, up: north)
+        let cam = p + normalize(view) * altitude
+        let up = length(n) > 1e-8 ? n : R * V3(0, 0, 1)
+        return CameraPose(position: cam, lookAt: p + n * 0.04, up: up)
+    }
+
+    /// Low-sun oblique close-up of the Cydonia mesa, Viking 035A72-like.
+    private static func cydoniaPose(state st: EphemerisState) -> CameraPose {
+        let R = Ephemeris.orientation(.mars, state: st)
+        let local = localSurface(id: .mars, lat: 40.75, lonEast: -9.46, altitude: 0)
+        let nLocal = outwardNormal(id: .mars, local: local)
+        let p = st[.mars] + R * local
+        let n = R * nLocal
+        let sunDir = normalize(st[.sun] - p)
+        var sunH = sunDir - n * dot(sunDir, n)
+        if length(sunH) < 1e-8 {
+            var east = cross(R * V3(0, 0, 1), n)
+            if length(east) < 1e-8 { east = V3(1, 0, 0) }
+            sunH = normalize(east)
+        } else {
+            sunH = normalize(sunH)
+        }
+        var east = cross(n, sunH)
+        if length(east) < 1e-8 { east = V3(1, 0, 0) }
+        east = normalize(east)
+        // ~24° above the tangent plane, 11 km out, slight side offset so the mesa
+        // fills the frame and the sockets catch a long shadow.
+        let view = normalize(-sunH * 0.90 + n * 0.40 + east * 0.12)
+        let cam = p + view * 11.0
+        return CameraPose(position: cam, lookAt: p + n * 0.20, up: n)
     }
 
     /// Camera a short distance from `center`, with the parent body still in the background.
     private static func clusterPose(center: V3, focus: V3, sun: V3, distance: Double, side: Double) -> CameraPose {
         let toSun = sun - center
         var right = cross(center - focus, toSun)
-        if length(right) < 1 { right = cross(center - focus, V3(0, 0, 1)) }
-        if length(right) < 1 { right = V3(1, 0, 0) }
+        if length(right) < 1e-8 { right = cross(center - focus, V3(0, 0, 1)) }
+        if length(right) < 1e-8 { right = V3(1, 0, 0) }
         right = normalize(right)
         let back = normalize(center - focus)
         let cam = center + back * (distance * 0.25) + right * side + normalize(toSun) * (distance * 0.15)
@@ -282,10 +317,10 @@ enum UFOSpots {
         let sun = st[.sun]
         let r = Catalog.body(.sun).radiusKm
         var toCam = cam - sun
-        if length(toCam) < 1 { toCam = V3(0, 1, 0) }
+        if length(toCam) < 1e-8 { toCam = V3(0, 1, 0) }
         let out = normalize(toCam)
         var right = cross(out, V3(0, 0, 1))
-        if length(right) < 1 { right = V3(1, 0, 0) }
+        if length(right) < 1e-8 { right = V3(1, 0, 0) }
         right = normalize(right)
         let up = normalize(cross(right, out))
         let a = az + 0.08 * sin(spin)

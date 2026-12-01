@@ -31,7 +31,7 @@ enum UFOVisuals {
     static func siphonSphere() -> SCNNode {
         let n = SCNNode()
         let s = SCNSphere(radius: 1)
-        s.segmentCount = 36
+        s.segmentCount = 96
         let body = SCNNode(geometry: s)
         let mat = SCNMaterial()
         mat.lightingModel = .physicallyBased
@@ -44,7 +44,7 @@ enum UFOVisuals {
         n.addChildNode(body)
         // Soft limb: a slightly larger dark shell, additive gold only at a glancing rim.
         let halo = SCNSphere(radius: 1.045)
-        halo.segmentCount = 24
+        halo.segmentCount = 72
         let h = SCNNode(geometry: halo)
         let hm = SCNMaterial()
         hm.lightingModel = .constant
@@ -95,16 +95,18 @@ enum UFOVisuals {
     /// A height-mapped relief, ~20 × 24 km, of an eroded mesa with shadowed sockets, a nose
     /// ridge and a mouth that appear under low sun — blended to zero at the edges.
     static func cydoniaRelief() -> SCNNode {
-        let wKm: Double = 20, hKm: Double = 24
+        // ~8 × 10 km patch around the ~3 × 4 km mesa so the rectangular mesh edge
+        // stays out of a close Viking-like crop.
+        let wKm: Double = 8, hKm: Double = 10
         let geom = heightMesh(width: Float(wKm / SolarRenderer.unitKm),
                               depth: Float(hKm / SolarRenderer.unitKm),
-                              segX: 96, segZ: 112) { u, v in
+                              segX: 120, segZ: 148) { u, v in
             cydoniaHeight(u: u, v: v) / SolarRenderer.unitKm
         }
         let n = SCNNode(geometry: geom)
-        let mat = pbr(albedo: tex("ufo_mars_soil.jpg") ?? UIColor(red: 0.52, green: 0.30, blue: 0.18, alpha: 1),
-                      roughness: 0.88, metalness: 0.0,
-                      emit: UIColor(red: 0.25, green: 0.12, blue: 0.06, alpha: 1), emitInt: 0.06)
+        let mat = pbr(albedo: tex("ufo_mars_soil.jpg") ?? UIColor(red: 0.62, green: 0.36, blue: 0.22, alpha: 1),
+                      roughness: 0.86, metalness: 0.0,
+                      emit: UIColor(red: 0.30, green: 0.14, blue: 0.07, alpha: 1), emitInt: 0.08)
         mat.isDoubleSided = false
         geom.firstMaterial = mat
         return n
@@ -172,8 +174,9 @@ enum UFOVisuals {
         n.eulerAngles.z = Float.pi / 2
         // Slightly squash so it reads as a tumbling elongated rock, not a perfect capsule.
         n.simdScale = SIMD3<Float>(1.0, 0.78, 0.62)
-        let mat = pbr(albedo: tex("ufo_rock.jpg") ?? UIColor(red: 0.50, green: 0.28, blue: 0.14, alpha: 1),
-                      roughness: 0.78, metalness: 0.02)
+        let mat = pbr(albedo: tex("ufo_rock.jpg") ?? UIColor(red: 0.58, green: 0.34, blue: 0.18, alpha: 1),
+                      roughness: 0.78, metalness: 0.02,
+                      emit: UIColor(red: 0.40, green: 0.24, blue: 0.12, alpha: 1), emitInt: 0.16)
         cap.firstMaterial = mat
         return n
     }
@@ -259,9 +262,9 @@ enum UFOVisuals {
                          chamferRadius: 0.04 / SolarRenderer.unitKm)
         box.chamferSegmentCount = 5
         let n = SCNNode(geometry: box)
-        n.geometry?.firstMaterial = pbr(albedo: tex("ufo_darkrock.jpg") ?? UIColor(white: 0.18, alpha: 1),
+        n.geometry?.firstMaterial = pbr(albedo: tex("ufo_darkrock.jpg") ?? UIColor(white: 0.22, alpha: 1),
                                         roughness: 0.9, metalness: 0.04,
-                                        emit: UIColor(white: 0.12, alpha: 1), emitInt: 0.12)
+                                        emit: UIColor(white: 0.18, alpha: 1), emitInt: 0.20)
         // Contact shadow on the surface.
         let sh = SCNPlane(width: 0.7 / SolarRenderer.unitKm, height: 0.9 / SolarRenderer.unitKm)
         let sm = SCNMaterial()
@@ -286,20 +289,21 @@ enum UFOVisuals {
         // v is north, u is east. Face is an oval mesa; features from lighting, not a drawing.
         let x = (u - 0.50) * 2
         let y = (v - 0.48) * 2
-        let mesa = 0.22 * smooth(1.15 - sqrt((x / 0.72) * (x / 0.72) + (y / 0.92) * (y / 0.92)))
-        // Eye sockets (left / right as seen in the 1976 frame).
-        let eyeL = 0.16 * exp(-((u - 0.39) * (u - 0.39) + (v - 0.62) * (v - 0.62)) / 0.006)
-        let eyeR = 0.15 * exp(-((u - 0.61) * (u - 0.61) + (v - 0.61) * (v - 0.61)) / 0.0055)
-        // Nose ridge running south from the brow.
+        let ell = sqrt((x / 0.78) * (x / 0.78) + (y / 0.95) * (y / 0.95))
+        // Plateau ~550 m; sockets and the nose ridge are hundreds of metres so they
+        // read under a low sun instead of looking like a painted plane.
+        let mesa = 0.55 * smooth(1.12 - ell)
+        let eyeL = 0.34 * exp(-((u - 0.38) * (u - 0.38) / 0.0048 + (v - 0.64) * (v - 0.64) / 0.0055))
+        let eyeR = 0.32 * exp(-((u - 0.62) * (u - 0.62) / 0.0044 + (v - 0.63) * (v - 0.63) / 0.0050))
         let nx = (u - 0.50)
-        let ny = (v - 0.48)
-        let nose = 0.12 * exp(-(nx * nx) / 0.004) * smooth(0.22 - abs(ny + 0.02)) * (ny < 0.08 ? 1 : 0.2)
-        // Mouth as a shallow east–west trough.
-        let mouth = 0.08 * exp(-((v - 0.32) * (v - 0.32)) / 0.0018) * smooth(0.22 - abs(u - 0.5))
-        let n1 = 0.018 * sin(u * 41 + v * 17) * sin(u * 23)
-        let n2 = 0.010 * sin(u * 80 + 2) * cos(v * 63)
-        let edge = smooth(1.0 - max(abs(x), abs(y)))
-        return max(0, (mesa - eyeL - eyeR + nose - mouth + n1 + n2) * edge) * 1.15
+        let ny = (v - 0.50)
+        let nose = 0.30 * exp(-(nx * nx) / 0.0030) * smooth(0.28 - abs(ny + 0.02)) * (ny < 0.10 ? 1 : 0.25)
+        let brow = 0.12 * exp(-((v - 0.70) * (v - 0.70)) / 0.004) * smooth(0.28 - abs(u - 0.5))
+        let mouth = 0.18 * exp(-((v - 0.30) * (v - 0.30)) / 0.0015) * smooth(0.24 - abs(u - 0.5))
+        let n1 = 0.035 * sin(u * 41 + v * 17) * sin(u * 23)
+        let n2 = 0.022 * sin(u * 80 + 2) * cos(v * 63)
+        let edge = smooth(1.05 - ell) // oval falloff only — no rectangular cutoff
+        return max(0, (mesa - eyeL - eyeR + nose + brow - mouth + n1 + n2) * edge)
     }
 
     private static func smooth(_ t: Double) -> Double {

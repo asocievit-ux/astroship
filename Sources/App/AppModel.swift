@@ -882,12 +882,12 @@ final class AppModel: ObservableObject {
             showInfo = false
             ufoMode = true
             setOrbitDisplay(.none)
-            viewer.lockToUFOSpot(.oumuamua)
-            focus = UFOSpot.oumuamua.focus
-            selectedUFO = .spot(.oumuamua)
+            viewer.lockToUFOSpot(.ticTac)
+            focus = UFOSpot.ticTac.focus
+            selectedUFO = .spot(.ticTac)
             viewer.beginUFOView()
             ufoViewing = true
-            showArrivalName(text: UFOSpot.oumuamua.localizedName, hold: true)
+            showArrivalName(text: UFOSpot.ticTac.localizedName, hold: true)
             setRate(1)
             return
         case "touropen":

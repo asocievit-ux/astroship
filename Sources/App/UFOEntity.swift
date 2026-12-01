@@ -138,22 +138,28 @@ extension UFOSpots {
     static func siphonLayout(st: EphemerisState, index: Int = 0) -> SiphonLayout {
         let sun = st[.sun]
         let sunR = Catalog.body(.sun).radiusKm
-        let yaw = index == 0 ? 0.10 : -0.42
-        let pitch = index == 0 ? 0.50 : 0.30
+        let yaw = index == 0 ? 0.16 : -0.40
+        let pitch = index == 0 ? 0.42 : 0.28
         let camDir = normalize(V3(cos(pitch) * cos(yaw), cos(pitch) * sin(yaw), sin(pitch)))
-        let cam = sun + camDir * (sunR * 1.88)
+        // Close enough that the sphere fills the lower-left like the SDO crop, but far
+        // enough that the limb, the tube and the granulated surface stay in frame.
+        let cam = sun + camDir * (sunR * (index == 0 ? 1.95 : 2.20))
         let toCam = normalize(cam - sun)
         var right = cross(toCam, V3(0, 0, 1))
         if length(right) < 1e-8 { right = V3(1, 0, 0) }
         right = normalize(right)
         let camUp = normalize(cross(right, toCam))
-        let az = index == 0 ? 0.12 : -0.22
-        let limbDir = normalize(toCam * 0.62 + right * az - camUp * 0.22)
+        // Bright rim runs diagonally; contact sits upper-right of the dark sphere.
+        let az = index == 0 ? 0.20 : -0.22
+        let limbDir = normalize(toCam * 0.80 + right * az + camUp * 0.16)
         let attach = sun + limbDir * sunR
         let sphereR = sunR * (index == 0 ? 0.26 : 0.18)
-        let sphere = attach + toCam * (sphereR * 0.42) - camUp * (sphereR * 0.62) - limbDir * (sphereR * 0.08)
-        let tubeFrom = sphere + normalize(attach - sphere) * (sphereR * 0.92)
-        let look = sphere * 0.58 + attach * 0.42
+        // Sphere lower-left, overlapping the limb, barely in front — not covering the tube.
+        let sphere = attach - right * (sphereR * 1.08) - camUp * (sphereR * 0.98) + toCam * (sphereR * 0.10)
+        let toAttach = attach - sphere
+        // Start the tube on the outward rim so it is a clear run onto the photosphere.
+        let tubeFrom = sphere + normalize(toAttach) * (sphereR * 1.02)
+        let look = tubeFrom * 0.40 + attach * 0.60
         return SiphonLayout(sphere: sphere, attach: attach, camera: cam, up: camUp,
                             lookAt: look, sphereRadiusKm: sphereR, tubeFrom: tubeFrom)
     }
