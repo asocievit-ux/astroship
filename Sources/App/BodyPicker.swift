@@ -83,3 +83,43 @@ struct BodyPicker: View {
         .listRowInsets(inset ? EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 0) : EdgeInsets())
     }
 }
+
+struct BodyThumb: View {
+    let id: BodyID
+
+    private static var cache: [BodyID: UIImage] = [:]
+    private static func image(_ name: String) -> UIImage? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "Thumbs") else { return nil }
+        return UIImage(contentsOfFile: url.path)
+    }
+
+    var body: some View {
+        let b = Catalog.body(id)
+        let color = Color(red: b.color.0, green: b.color.1, blue: b.color.2)
+        if let img = Self.thumb(id) {
+            Image(uiImage: img).resizable().scaledToFit()
+        } else if b.texture == "moon", let moon = Self.thumb(.moon) {
+            Image(uiImage: moon).resizable().scaledToFit()
+                .colorMultiply(color.opacity(1))
+                .saturation(0.9)
+        } else if b.kind == .comet {
+            ZStack {
+                Ellipse().fill(LinearGradient(colors: [Color.cyan.opacity(0.55), .clear], startPoint: .leading, endPoint: .trailing))
+                    .frame(height: 10).offset(x: 10).rotationEffect(.degrees(-30))
+                Circle().fill(RadialGradient(colors: [.white, Color(white: 0.75), .clear], center: .center, startRadius: 0, endRadius: 9))
+                    .frame(width: 18, height: 18).offset(x: -8, y: 5)
+            }
+        } else {
+            Circle().fill(RadialGradient(colors: [color, color.opacity(0.55), Color.black.opacity(0.9)],
+                                         center: UnitPoint(x: 0.3, y: 0.3), startRadius: 0, endRadius: 40))
+                .padding(4)
+        }
+    }
+
+    private static func thumb(_ id: BodyID) -> UIImage? {
+        if let c = cache[id] { return c }
+        guard let img = image(id.key) else { return nil }
+        cache[id] = img
+        return img
+    }
+}
