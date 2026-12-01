@@ -654,4 +654,25 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             Task { @MainActor in cb?(st) }
         }
     }
+
+    // MARK: Projection helpers (render thread)
+
+    /// Screen position in UIKit points (origin top-left) and the camera-space depth; nil when behind the camera.
+    func project(_ p: SIMD3<Float>, viewSize: CGSize) -> (CGPoint, Float)? {
+        let inv = cameraNode.simdWorldTransform.inverse
+        let c = inv * SIMD4<Float>(p.x, p.y, p.z, 1)
+        guard c.z < 0 else { return nil }
+        let fov = Float((cameraNode.camera?.fieldOfView ?? 50) * .pi / 180)
+        let f = Float(viewSize.height) / 2 / tan(fov / 2)
+        let x = Float(viewSize.width) / 2 + c.x * f / -c.z
+        let y = Float(viewSize.height) / 2 - c.y * f / -c.z
+        return (CGPoint(x: CGFloat(x), y: CGFloat(y)), -c.z)
+    }
+
+    func containerPosition(_ id: BodyID) -> SIMD3<Float> { containers[id.rawValue].simdPosition }
+    var cameraFovRadians: Float { Float((cameraNode.camera?.fieldOfView ?? 50) * .pi / 180) }
+}
+
+extension BodyID {
+    var radiusUnits: Double { Catalog.body(self).radiusKm / SolarRenderer.unitKm }
 }
