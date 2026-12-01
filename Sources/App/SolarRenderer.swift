@@ -44,6 +44,12 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
     private var beltBuiltJD = -1.0
     private var cometTails: [BodyID: SCNNode] = [:]
     private var sunGlow = SCNNode()
+    private var sdoOverlay = SCNNode()
+    private var sdoLimb = SCNNode()
+    private var sdoFade: Double = 0
+    private var smoothZNear: Double = 0.01
+    private var smoothGlow: Double = 1
+    private var lastRenderTime: CFTimeInterval = 0
     private var lastMode: FrameMode?
     weak var view: SCNView?
     /// Called on the main queue ~4x per second with the latest ephemeris (for the info panel).
@@ -111,6 +117,7 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         ufos.attachSurfaces(mars: orientNodes[BodyID.mars.rawValue],
                             moon: orientNodes[BodyID.moon.rawValue],
                             phobos: orientNodes[BodyID.phobos.rawValue])
+        attachSDOOverlay()
 
         let glow = SCNPlane(width: 1, height: 1)
         let gm = SCNMaterial()
@@ -156,6 +163,8 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             }
         }
         m.diffuse.mipFilter = .linear
+        m.diffuse.minificationFilter = .linear
+        m.diffuse.magnificationFilter = .linear
         m.diffuse.maxAnisotropy = 8
         mesh.geometry?.firstMaterial = m
         orient.addChildNode(mesh)
@@ -580,15 +589,31 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             let surface = max(dUnits - focusBody.radiusKm / Self.unitKm, focusBody.radiusKm / Self.unitKm * 0.05)
             zNear = max(surface * 0.05, 1e-5)
         }
-        cameraNode.camera?.zNear = zNear
-        cameraNode.camera?.zFar = zNear * 1e10
+        // Smooth z-near / glow so a tour departure or arrival cannot flash the exposure
+        // or pop a texture/LOD clip. z-far is always large enough that true-size UFOs
+        // in the solar system are not clipped when the camera is far away.
+        let dt = lastRenderTime > 0 ? min(max(now - lastRenderTime, 0), 0.08) : 1.0 / 60
+        lastRenderTime = now
+        if smoothZNear <= 0 { smoothZNear = zNear }
+        let a = 1 - exp(-dt / 0.12)
+        // Never clip the look-at point; ease toward the target.
+        let safeNear = min(zNear, max(zNear, 1e-5))
+        smoothZNear = smoothZNear * (1 - a) + safeNear * a
+        smoothZNear = min(smoothZNear, zNear * 1.25)
+        let zN = max(smoothZNear, 1e-5)
+        let zF = max(zN * 1e7, 1e8)   // ≥ 1e8 units = 1e11 km, well past the heliopause
+        cameraNode.camera?.zNear = zN
+        cameraNode.camera?.zFar = zF
         skyRoot.simdPosition = camPos
-        skyRoot.simdScale = SIMD3<Float>(repeating: Float(zNear * 1e8))
+        skyRoot.simdScale = SIMD3<Float>(repeating: Float(zN * 1e8))
 
         // Sun glow: at least a few percent of the screen so the Sun is findable from far away.
         let sunDist = Double(simd_length(sunRel - camPos))
         let glowSize = max(BodyID.sun.radiusUnits * 9, sunDist * 0.07)
-        sunGlow.simdScale = SIMD3<Float>(repeating: Float(glowSize))
+        if smoothGlow <= 0 { smoothGlow = glowSize }
+        smoothGlow = smoothGlow * (1 - a) + glowSize * a
+        sunGlow.simdScale = SIMD3<Float>(repeating: Float(smoothGlow))
+        updateSDOOverlay(want: state.sdoLook, dt: dt)
 
         // Orbits / trails / belt
         if mode != lastMode { lastMode = mode; trailCache.removeAll() }
@@ -679,20 +704,88 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         let shotDemo: String? = {
             guard args.contains("-shot") else { return nil }
             for name in ["ufoumuamua", "ufoearth", "ufosaturn", "ufomars", "ufomoon",
-                         "ufophobos", "ufowow", "ufotabby", "ufospots", "ufo"] {
+                         "ufophobos", "ufowow", "ufotabby", "ufospots", "ufo",
+                         "ufoapollo", "ufosts75", "ufoiss", "ufotictac", "ufophoenix",
+                         "ufoinfo", "ufoview"] {
                 if args.contains(name) { return name }
             }
             return nil
         }()
         ufos.update(enabled: state.ufoMode, now: now, focusKm: focusKm, cameraKm: camEcl,
                     sunKm: st[.sun], st: st, focusRadius: Catalog.body(state.focus).radiusKm,
-                    pinned: state.ufoSpot, demo: shotDemo)
+                    pinned: state.ufoEntity, demo: shotDemo)
+        state.ufoTracks = ufos.tracks
+        // Invisible hit areas only. UFOs stay at true size: no glowing point, no minimum
+        // pixel enlargement. Do not cull by distance; if a model would cover ~1 px it
+        // must still draw (z-far is set generously above). Sub-pixel dots may vanish naturally.
+        if state.ufoMode {
+            let viewSize = state.viewSize
+            let fovHalfTan = tan(cameraFovRadians / 2)
+            var marks: [UFOMarker] = []
+            for tr in ufos.tracks {
+                let p = (tr.position - focusKm).sceneUnits
+                guard let (pt, depth) = project(p, viewSize: viewSize) else { continue }
+                let pixR = CGFloat(Float(tr.radiusKm / Self.unitKm) / (depth * fovHalfTan)) * viewSize.height / 2
+                marks.append(UFOMarker(entity: tr.entity, point: pt, radius: max(0, pixR)))
+            }
+            state.ufoMarkers = marks
+        } else {
+            state.ufoMarkers = []
+        }
 
         if now - lastSnapshot > 0.25 {
             lastSnapshot = now
             let cb = onSnapshot
             Task { @MainActor in cb?(st) }
         }
+    }
+
+
+    private func attachSDOOverlay() {
+        let sun = containers[BodyID.sun.rawValue]
+        let r = Float(Catalog.body(.sun).radiusKm / Self.unitKm)
+        let sphere = SCNSphere(radius: CGFloat(r * 1.002))
+        sphere.segmentCount = 64
+        let mat = SCNMaterial()
+        mat.lightingModel = .constant
+        mat.diffuse.contents = Geo.texture("ufo_sdo_aia171.jpg")
+        mat.diffuse.mipFilter = .linear
+        mat.diffuse.minificationFilter = .linear
+        mat.diffuse.magnificationFilter = .linear
+        mat.transparency = 1
+        sphere.firstMaterial = mat
+        sdoOverlay = SCNNode(geometry: sphere)
+        sdoOverlay.renderingOrder = 8
+        sdoOverlay.opacity = 0
+        sdoOverlay.isHidden = true
+        sun.addChildNode(sdoOverlay)
+
+        let limb = SCNSphere(radius: CGFloat(r * 1.006))
+        limb.segmentCount = 48
+        let lm = SCNMaterial()
+        lm.lightingModel = .constant
+        lm.diffuse.contents = UIColor.clear
+        lm.emission.contents = Geo.texture("ufo_sdo_limb.png")
+        lm.emission.intensity = 1.1
+        lm.transparent.contents = Geo.texture("ufo_sdo_limb.png")
+        lm.blendMode = .add
+        lm.writesToDepthBuffer = false
+        limb.firstMaterial = lm
+        sdoLimb = SCNNode(geometry: limb)
+        sdoLimb.renderingOrder = 9
+        sdoLimb.opacity = 0
+        sdoLimb.isHidden = true
+        sun.addChildNode(sdoLimb)
+    }
+
+    private func updateSDOOverlay(want: Bool, dt: CFTimeInterval) {
+        let a = 1 - exp(-dt / 0.45)
+        sdoFade = sdoFade * (1 - a) + (want ? 1 : 0) * a
+        let on = sdoFade > 0.01
+        sdoOverlay.isHidden = !on
+        sdoLimb.isHidden = !on
+        sdoOverlay.opacity = CGFloat(sdoFade)
+        sdoLimb.opacity = CGFloat(sdoFade)
     }
 
     // MARK: Projection helpers (render thread)

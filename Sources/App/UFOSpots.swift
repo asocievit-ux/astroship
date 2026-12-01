@@ -47,12 +47,12 @@ enum UFOSpots {
         case .cydonia:
             return surfacePose(id: .mars, lat: 40.75, lonEast: -9.46, altitude: 55, state: st)
         case .moonBase:
-            return surfacePose(id: .moon, lat: -15.0, lonEast: 178.0, altitude: 28, state: st)
+            return surfacePose(id: .moon, lat: -15.0, lonEast: 178.0, altitude: 6, state: st)
         case .phobosMonolith:
-            return surfacePose(id: .phobos, lat: 7.4, lonEast: -159.6, altitude: 5.5, state: st)
+            return surfacePose(id: .phobos, lat: 7.4, lonEast: -159.6, altitude: 1.6, state: st)
         case .apollo:
             return clusterPose(center: apolloCenter(now: now, st: st, pinned: pinned),
-                               focus: st[.moon], sun: st[.sun], distance: 140, side: 40)
+                               focus: st[.moon], sun: st[.sun], distance: 0.8, side: 0.25)
         case .blackKnight:
             let p = blackKnight(now: now, st: st)
             let earth = st[.earth]
@@ -61,40 +61,33 @@ enum UFOSpots {
             if length(side) < 1 { side = cross(sep, V3(0, 0, 1)) }
             if length(side) < 1 { side = V3(1, 0, 0) }
             side = normalize(side)
-            let cam = p + normalize(sep) * 120 + side * 280 + normalize(st[.sun] - p) * 80
+            let cam = p + normalize(sep) * 0.04 + side * 0.14 + normalize(st[.sun] - p) * 0.04
             return CameraPose(position: cam, lookAt: p, up: V3(0, 0, 1))
         case .saturnObject:
             let p = saturnObject(now: now, st: st)
-            return clusterPose(center: p, focus: st[.saturn], sun: st[.sun], distance: 32_000, side: 12_000)
+            return clusterPose(center: p, focus: st[.saturn], sun: st[.sun], distance: 80, side: 28)
         case .sunAnomalies:
-            let d = Catalog.body(.sun).radiusKm * 14
-            var pose = ScenicFraming.sunlitStopPose(focus: st[.sun], sun: st[.sun], distanceKm: d)
-            // Look slightly off the disc so the cube, sphere and siphon sit in frame.
-            let right = perp(pose.forward, pose.up)
-            pose = CameraPose(position: pose.position,
-                              lookAt: st[.sun] + right * Catalog.body(.sun).radiusKm * 0.55
-                                + pose.up * Catalog.body(.sun).radiusKm * 0.15,
-                              up: pose.up)
-            return pose
+            let L = siphonLayout(st: st, index: 0)
+            return CameraPose(position: L.camera, lookAt: L.lookAt, up: L.up)
         case .oumuamua:
             let (p, axis) = oumuamua(now: now, pinned: pinned)
             let sun = st[.sun]
             var side = perp(axis, p - sun)
             if length(side) < 1e-8 { side = perp(axis, V3(0, 0, 1)) }
-            let cam = p + normalize(side) * 140 + normalize(axis) * 20
+            let cam = p + normalize(side) * 2.4 + normalize(axis) * 0.3
             return CameraPose(position: cam, lookAt: p, up: V3(0, 0, 1))
         case .sts75:
             let c = sts75Center(now: now, st: st, pinned: pinned)
-            return clusterPose(center: c, focus: st[.earth], sun: st[.sun], distance: 280, side: 80)
+            return clusterPose(center: c, focus: st[.earth], sun: st[.sun], distance: 18, side: 6)
         case .issLights:
             let c = issLightsCenter(now: now, st: st, pinned: pinned)
-            return clusterPose(center: c, focus: st[.earth], sun: st[.sun], distance: 220, side: 60)
+            return clusterPose(center: c, focus: st[.earth], sun: st[.sun], distance: 12, side: 4)
         case .ticTac:
             let p = ticTac(now: now, st: st, pinned: pinned)
-            return clusterPose(center: p, focus: st[.earth], sun: st[.sun], distance: 22, side: 8)
+            return clusterPose(center: p, focus: st[.earth], sun: st[.sun], distance: 0.08, side: 0.03)
         case .phoenix:
             let c = phoenixCenter(now: now, st: st, pinned: pinned)
-            return clusterPose(center: c, focus: st[.earth], sun: st[.sun], distance: 90, side: 30)
+            return clusterPose(center: c, focus: st[.earth], sun: st[.sun], distance: 4, side: 1.4)
         case .wow:
             return skyPose(dir: wowDir, near: st[.earth], sun: st[.sun], sideKm: Catalog.body(.earth).radiusKm * 3.2)
         case .tabby:

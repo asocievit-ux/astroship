@@ -62,6 +62,16 @@ final class ScenicFramingTests: XCTestCase {
         XCTAssertLessThan(TourFlight.mixDistance(from: d0, to: d1, u: 0.2), d0)
     }
 
+    func testFlightEaseInSlowsAtTheStart() {
+        // First 20% of time covers less distance than the next 20% (slow departure).
+        let d0 = 2e8, d1 = 20_000.0
+        let a = TourFlight.mixDistance(from: d0, to: d1, u: 0)
+        let b = TourFlight.mixDistance(from: d0, to: d1, u: 0.2)
+        let c = TourFlight.mixDistance(from: d0, to: d1, u: 0.4)
+        XCTAssertLessThan(a - b, b - c)
+        XCTAssertEqual(a, d0, accuracy: 1)
+    }
+
     func testTourShotsCentreOnABody() {
         let st = Ephemeris.state(jd: jd)
         XCTAssertFalse(ScenicFraming.tourShots.contains(.sunStreak))

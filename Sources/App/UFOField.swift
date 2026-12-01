@@ -38,6 +38,9 @@ final class UFOField {
     private var monolithRoot = SCNNode()
     private var surfacesAttached = false
     private var skyAttached = false
+    private var pinned: UFOEntity?
+    /// Live tracks for the camera, hit-testing and UFO view. Never culled by distance.
+    private(set) var tracks: [UFOTrack] = []
 
     private var sohoUntil: CFTimeInterval = 0
     private var sohoOn = false
@@ -57,8 +60,6 @@ final class UFOField {
         var pos = V3()
         var vel = V3()
         var until: CFTimeInterval = 0
-        var blinkOn = true
-        var blinkEvery: CFTimeInterval = 0.15
         var zigAmp = 0.0
         var zigAxis = V3(0, 0, 1)
         var members: [SCNNode] = []
@@ -66,7 +67,7 @@ final class UFOField {
         var active = false
     }
     private enum Kind { case saucer, orbs }
-    private enum Phase { case away, hover, cruise, zig, dash, blink }
+    private enum Phase { case away, arrive, hover, cruise, zig, dash, depart }
 
     private struct Siphon {
         var body: SCNNode
@@ -113,13 +114,15 @@ final class UFOField {
     }
 
     func update(enabled: Bool, now: CFTimeInterval, focusKm: V3, cameraKm: V3, sunKm: V3,
-                st: EphemerisState, focusRadius: Double, pinned: UFOSpot?, demo: String?) {
+                st: EphemerisState, focusRadius: Double, pinned: UFOEntity?, demo: String?) {
+        self.pinned = pinned
         if !enabled {
             if built { root.isHidden = true }
             setSurfacesVisible(false)
             wowNode.isHidden = true
             tabbyNode.isHidden = true
             tabbyRing.isHidden = true
+            tracks = []
             lastTime = now
             return
         }
@@ -138,15 +141,16 @@ final class UFOField {
             stepCraft(i, dt: dt, now: now, focusKm: focusKm, cameraKm: cameraKm,
                       sunKm: sunKm, focusRadius: focusRadius)
         }
-        let forceSiphon = pinned == .sunAnomalies || demo == "ufo"
-        stepSiphons(dt: dt, now: now, focusKm: focusKm, cameraKm: cameraKm, sunKm: sunKm,
-                    sunR: sunR, force: forceSiphon)
+        let forceSiphon = pinned?.spot == .sunAnomalies || demo == "ufo"
+        stepSiphons(dt: dt, now: now, focusKm: focusKm, cameraKm: cameraKm, st: st,
+                    sunKm: sunKm, sunR: sunR, force: forceSiphon)
         placeNearSun(now: now, focusKm: focusKm, cameraKm: cameraKm, st: st, pinned: pinned, demo: demo)
         placeEarthVisitors(now: now, focusKm: focusKm, cameraKm: cameraKm, st: st, pinned: pinned, demo: demo)
         placeSaturn(now: now, focusKm: focusKm, cameraKm: cameraKm, st: st, pinned: pinned, demo: demo)
         placeOumuamua(now: now, focusKm: focusKm, cameraKm: cameraKm, st: st, pinned: pinned, demo: demo)
         placeMoonApollo(now: now, focusKm: focusKm, cameraKm: cameraKm, st: st, pinned: pinned, demo: demo)
         placeSky(now: now, pinned: pinned, demo: demo)
+        publishTracks(now: now, focusKm: focusKm, cameraKm: cameraKm, st: st)
     }
 
     private func setSurfacesVisible(_ on: Bool) {
@@ -178,8 +182,8 @@ final class UFOField {
         crafts.append(formation)
 
         for _ in 0..<2 {
-            let body = makeDarkObject()
-            let beam = makeBeam()
+            let body = UFOVisuals.siphonSphere()
+            let beam = UFOVisuals.wavyTether()
             body.isHidden = true
             beam.isHidden = true
             root.addChildNode(body)
@@ -188,29 +192,28 @@ final class UFOField {
         }
         nextSiphon = 4
 
-        sohoSphere = makeDarkObject()
+        sohoSphere = UFOVisuals.siphonSphere()
         sohoSphere.isHidden = true
         root.addChildNode(sohoSphere)
         sohoCube = makeCube()
         sohoCube.isHidden = true
         root.addChildNode(sohoCube)
 
-        blackKnight = makeBlackKnight()
+        blackKnight = UFOVisuals.foilBlackKnight()
         blackKnight.isHidden = true
         root.addChildNode(blackKnight)
-        saturnObj = makeElongated(color: UIColor(white: 0.12, alpha: 1), length: 1, radius: 0.06)
+        saturnObj = UFOVisuals.saturnElongated()
         saturnObj.isHidden = true
         root.addChildNode(saturnObj)
-        oumuamua = makeElongated(color: UIColor(red: 0.55, green: 0.32, blue: 0.18, alpha: 1),
-                                 length: 1, radius: 0.07, emit: 0.08)
+        oumuamua = UFOVisuals.oumuamuaRock()
         oumuamua.isHidden = true
         root.addChildNode(oumuamua)
-        ticTac = makeTicTac()
+        ticTac = UFOVisuals.ticTac()
         ticTac.isHidden = true
         root.addChildNode(ticTac)
 
         for _ in 0..<5 {
-            let o = makeOrb(color: UIColor(red: 0.85, green: 0.95, blue: 1, alpha: 1), glow: 1.6)
+            let o = UFOVisuals.glowingOrb(color: UIColor(red: 0.85, green: 0.95, blue: 1, alpha: 1))
             o.isHidden = true
             root.addChildNode(o)
             apolloOrbs.append(o)
@@ -237,62 +240,10 @@ final class UFOField {
 
     // MARK: Geometry
 
-    private func makeSaucer() -> SCNNode {
-        let n = SCNNode()
-        let disc = SCNSphere(radius: 1)
-        disc.segmentCount = 16
-        let discN = SCNNode(geometry: disc)
-        discN.simdScale = SIMD3<Float>(1.0, 0.16, 1.0)
-        discN.geometry?.firstMaterial = metal(UIColor(white: 0.62, alpha: 1),
-                                              emit: UIColor(red: 0.45, green: 0.7, blue: 0.85, alpha: 1), emitInt: 0.18)
-        n.addChildNode(discN)
-        let dome = SCNSphere(radius: 0.38)
-        dome.segmentCount = 12
-        let domeN = SCNNode(geometry: dome)
-        domeN.simdPosition = SIMD3<Float>(0, 0.18, 0)
-        domeN.geometry?.firstMaterial = metal(UIColor(red: 0.25, green: 0.3, blue: 0.35, alpha: 0.92),
-                                              emit: UIColor(white: 0.8, alpha: 1), emitInt: 0.08)
-        n.addChildNode(domeN)
-        let glow = SCNSphere(radius: 1.15)
-        glow.segmentCount = 10
-        let glowN = SCNNode(geometry: glow)
-        glowN.simdScale = SIMD3<Float>(1.0, 0.22, 1.0)
-        glowN.geometry?.firstMaterial = additive(UIColor(red: 0.5, green: 0.8, blue: 1.0, alpha: 1), alpha: 0.82)
-        glowN.renderingOrder = 20
-        n.addChildNode(glowN)
-        n.renderingOrder = 18
-        return n
-    }
-
-    private func makeTicTac() -> SCNNode {
-        let cap = SCNCapsule(capRadius: 0.22, height: 1.0)
-        cap.radialSegmentCount = 12
-        cap.heightSegmentCount = 1
-        let n = SCNNode(geometry: cap)
-        n.eulerAngles.z = Float.pi / 2
-        n.geometry?.firstMaterial = metal(UIColor(white: 0.93, alpha: 1),
-                                          emit: UIColor(white: 0.95, alpha: 1), emitInt: 0.22)
-        let glow = SCNCapsule(capRadius: 0.28, height: 1.08)
-        glow.radialSegmentCount = 8
-        let g = SCNNode(geometry: glow)
-        g.geometry?.firstMaterial = additive(UIColor(white: 1, alpha: 1), alpha: 0.88)
-        g.renderingOrder = 21
-        n.addChildNode(g)
-        return n
-    }
+    private func makeSaucer() -> SCNNode { UFOVisuals.saucer() }
 
     private func makeOrb(color: UIColor, glow: Double = 1.45) -> SCNNode {
-        let s = SCNSphere(radius: 1)
-        s.segmentCount = 10
-        let n = SCNNode(geometry: s)
-        n.geometry?.firstMaterial = metal(color, emit: color, emitInt: 0.85)
-        let g = SCNSphere(radius: CGFloat(glow))
-        g.segmentCount = 8
-        let gn = SCNNode(geometry: g)
-        gn.geometry?.firstMaterial = additive(color, alpha: 0.78)
-        gn.renderingOrder = 21
-        n.addChildNode(gn)
-        return n
+        UFOVisuals.glowingOrb(color: color)
     }
 
     private func makeDot(_ color: UIColor, scale: Double = 1) -> SCNNode {
@@ -374,80 +325,57 @@ final class UFOField {
 
     private func makeCydonia() -> SCNNode {
         let root = SCNNode()
-        // Face mesa, slightly above the ellipsoid so it reads as relief.
-        let face = SCNNode(geometry: SCNPlane(width: 12.0 / SolarRenderer.unitKm,
-                                              height: 14.0 / SolarRenderer.unitKm))
-        let fm = SCNMaterial()
-        fm.lightingModel = .lambert
-        fm.diffuse.contents = Self.faceTexture()
-        fm.emission.contents = Self.faceTexture()
-        fm.emission.intensity = 0.28
-        fm.isDoubleSided = false
-        face.geometry?.firstMaterial = fm
-        let p = UFOSpots.localSurface(id: .mars, lat: 40.75, lonEast: -9.46, altitude: 0.35)
+        let face = UFOVisuals.cydoniaRelief()
+        let p = UFOSpots.localSurface(id: .mars, lat: 40.75, lonEast: -9.46, altitude: 0)
         let nrm = UFOSpots.outwardNormal(id: .mars, local: p)
-        placeOnSurface(face, local: p, normal: nrm)
+        face.simdPosition = bodyPos(p)
+        face.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: bodyDir(nrm))
         root.addChildNode(face)
 
-        let dandm = [(40.62, -9.72, 4.8), (40.58, -9.58, 3.2), (40.66, -9.82, 2.6)]
-        for (lat, lon, h) in dandm {
-            let pyr = SCNPyramid(width: CGFloat(h * 0.9 / SolarRenderer.unitKm),
-                                 height: CGFloat(h / SolarRenderer.unitKm),
-                                 length: CGFloat(h * 0.9 / SolarRenderer.unitKm))
-            let node = SCNNode(geometry: pyr)
-            node.geometry?.firstMaterial = metal(UIColor(red: 0.62, green: 0.38, blue: 0.25, alpha: 1),
-                                                 emit: UIColor(red: 0.4, green: 0.22, blue: 0.12, alpha: 1),
-                                                 emitInt: 0.08)
+        // D&M and companion pyramids as irregular hills, not clean primitives.
+        let dandm: [(Double, Double, Float)] = [(40.62, -9.72, 0.0048), (40.58, -9.58, 0.0032), (40.66, -9.82, 0.0026)]
+        for (lat, lon, sc) in dandm {
+            let node = UFOVisuals.cydoniaLandform(kind: .pyramid(scale: sc))
             let lp = UFOSpots.localSurface(id: .mars, lat: lat, lonEast: lon, altitude: 0)
             let ln = UFOSpots.outwardNormal(id: .mars, local: lp)
-            // Pyramid tip along the outward normal; base sits on the surface.
-            let tip = lp + ln * (h * 0.5)
-            node.simdPosition = bodyPos(tip)
+            node.simdPosition = bodyPos(lp)
             node.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: bodyDir(ln))
             root.addChildNode(node)
         }
-        // Low "sphinx" mound east of the Face.
-        let sph = SCNSphere(radius: 1.6 / SolarRenderer.unitKm)
-        sph.segmentCount = 10
-        let sphN = SCNNode(geometry: sph)
-        sphN.simdScale = SIMD3<Float>(2.2, 0.75, 0.8)
-        sphN.geometry?.firstMaterial = metal(UIColor(red: 0.58, green: 0.36, blue: 0.24, alpha: 1),
-                                             emit: UIColor(red: 0.35, green: 0.2, blue: 0.12, alpha: 1),
-                                             emitInt: 0.07)
-        let sp = UFOSpots.localSurface(id: .mars, lat: 40.76, lonEast: -9.35, altitude: 0.2)
+        let sphN = UFOVisuals.cydoniaLandform(kind: .ridge(scale: 0.0022))
+        let sp = UFOSpots.localSurface(id: .mars, lat: 40.76, lonEast: -9.35, altitude: 0)
         let sn = UFOSpots.outwardNormal(id: .mars, local: sp)
-        placeOnSurface(sphN, local: sp, normal: sn)
+        sphN.simdPosition = bodyPos(sp)
+        sphN.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: bodyDir(sn))
         root.addChildNode(sphN)
         return root
     }
 
     private func makeMoonBase() -> SCNNode {
         let root = SCNNode()
-        let mat = metal(UIColor(white: 0.28, alpha: 1), emit: UIColor(white: 0.35, alpha: 1), emitInt: 0.35)
+        // Weathered hab modules, a few hundred metres across, sitting in the regolith.
         let spots: [(Double, Double, Double, Double, Double)] = [
-            (-15.00, 178.00, 2.4, 0.7, 1.8),
-            (-15.04, 178.08, 1.5, 0.55, 1.3),
-            (-14.97, 177.93, 1.8, 0.45, 1.2),
-            (-15.06, 177.98, 1.1, 0.4, 1.0),
-            (-14.98, 178.12, 1.3, 0.35, 0.9)
+            (-15.00, 178.00, 0.22, 0.07, 0.16),
+            (-15.04, 178.08, 0.14, 0.055, 0.12),
+            (-14.97, 177.93, 0.16, 0.045, 0.11),
+            (-15.06, 177.98, 0.10, 0.04, 0.09),
+            (-14.98, 178.12, 0.12, 0.035, 0.08)
         ]
         for (lat, lon, w, h, l) in spots {
-            let box = SCNBox(width: CGFloat(w / SolarRenderer.unitKm),
-                             height: CGFloat(h / SolarRenderer.unitKm),
-                             length: CGFloat(l / SolarRenderer.unitKm), chamferRadius: 0)
-            let n = SCNNode(geometry: box)
-            n.geometry?.firstMaterial = mat
+            let n = UFOVisuals.weatheredModule(width: w, height: h, length: l)
             let p = UFOSpots.localSurface(id: .moon, lat: lat, lonEast: lon, altitude: h * 0.5)
             let nrm = UFOSpots.outwardNormal(id: .moon, local: p)
             n.simdPosition = bodyPos(p)
             n.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: bodyDir(nrm))
             root.addChildNode(n)
         }
-        let pad = SCNCylinder(radius: 2.8 / SolarRenderer.unitKm, height: 0.08 / SolarRenderer.unitKm)
-        pad.radialSegmentCount = 10
+        let pad = SCNCylinder(radius: 0.32 / SolarRenderer.unitKm, height: 0.012 / SolarRenderer.unitKm)
+        pad.radialSegmentCount = 16
         let padN = SCNNode(geometry: pad)
-        padN.geometry?.firstMaterial = metal(UIColor(white: 0.16, alpha: 1), emit: UIColor(white: 0.12, alpha: 1), emitInt: 0.08)
-        let pp = UFOSpots.localSurface(id: .moon, lat: -15.01, lonEast: 178.02, altitude: 0.03)
+        padN.geometry?.firstMaterial = UFOVisuals.pbr(
+            albedo: UFOVisuals.tex("ufo_regolith.jpg") ?? UIColor(white: 0.18, alpha: 1),
+            roughness: 0.92, metalness: 0.08)
+        let pp = UFOSpots.localSurface(id: .moon, lat: -15.01, lonEast: 178.02, altitude: 0.004)
         let pn = UFOSpots.outwardNormal(id: .moon, local: pp)
         padN.simdPosition = bodyPos(pp)
         padN.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: bodyDir(pn))
@@ -456,14 +384,9 @@ final class UFOField {
     }
 
     private func makeMonolith() -> SCNNode {
-        // Exaggerated just enough to read at a close Phobos approach (~0.6 km tall).
-        let h = 1.15
-        let box = SCNBox(width: 0.22 / SolarRenderer.unitKm,
-                         height: CGFloat(h / SolarRenderer.unitKm),
-                         length: 0.48 / SolarRenderer.unitKm, chamferRadius: 0)
-        let n = SCNNode(geometry: box)
-        n.geometry?.firstMaterial = metal(UIColor(white: 0.22, alpha: 1),
-                                          emit: UIColor(white: 0.28, alpha: 1), emitInt: 0.4)
+        // The reported Phobos monolith is a boulder-sized slab (~90 m).
+        let h = 0.09
+        let n = UFOVisuals.phobosSlab(heightKm: h)
         let p = UFOSpots.localSurface(id: .phobos, lat: 7.4, lonEast: -159.6, altitude: h * 0.5)
         let nrm = UFOSpots.outwardNormal(id: .phobos, local: p)
         n.simdPosition = bodyPos(p)
@@ -548,44 +471,31 @@ final class UFOField {
         return m
     }
 
-    private static func faceTexture() -> UIImage {
-        let s: CGFloat = 256
-        let r = UIGraphicsImageRenderer(size: CGSize(width: s, height: s))
-        return r.image { ctx in
-            let c = ctx.cgContext
-            UIColor(red: 0.55, green: 0.32, blue: 0.20, alpha: 1).setFill()
-            c.fill(CGRect(x: 0, y: 0, width: s, height: s))
-            // Mesa
-            UIColor(red: 0.62, green: 0.38, blue: 0.24, alpha: 1).setFill()
-            c.fillEllipse(in: CGRect(x: 38, y: 28, width: 180, height: 210))
-            // Shadowed eyes, nose, mouth — a quiet Viking-like relief, not a cartoon.
-            UIColor(red: 0.32, green: 0.16, blue: 0.10, alpha: 0.85).setFill()
-            c.fillEllipse(in: CGRect(x: 78, y: 78, width: 36, height: 28))
-            c.fillEllipse(in: CGRect(x: 142, y: 80, width: 34, height: 26))
-            UIColor(red: 0.40, green: 0.22, blue: 0.14, alpha: 0.9).setFill()
-            c.move(to: CGPoint(x: 128, y: 108))
-            c.addLine(to: CGPoint(x: 112, y: 158))
-            c.addLine(to: CGPoint(x: 146, y: 158))
-            c.closePath(); c.fillPath()
-            UIColor(red: 0.28, green: 0.14, blue: 0.09, alpha: 0.8).setFill()
-            c.fillEllipse(in: CGRect(x: 100, y: 172, width: 58, height: 16))
-        }
+    // MARK: Motion — roaming saucers / orbs
+    // Appear by flying in from far away; leave by flying out. Never blink or pop hidden.
+    // An observed (pinned) craft never departs. Models stay at true size: never enlarged
+    // and never given a marker. Distance must not hide an object that would cover at
+    // least ~1 screen pixel (sub-pixel at extreme range may naturally be invisible).
+
+    private func craftEntity(_ i: Int) -> UFOEntity {
+        crafts[i].kind == .orbs ? .orbs : .saucer(i)
     }
 
-    // MARK: Motion — roaming saucers / orbs
+    private func isObserved(_ entity: UFOEntity) -> Bool { pinned == entity }
 
     private func stepCraft(_ i: Int, dt: CFTimeInterval, now: CFTimeInterval,
                            focusKm: V3, cameraKm: V3, sunKm: V3, focusRadius: Double) {
         var c = crafts[i]
+        let entity = craftEntity(i)
         if !c.active {
             if now >= c.until {
-                spawn(&c, now: now, cameraKm: cameraKm, focusKm: focusKm, focusRadius: focusRadius)
+                spawn(&c, now: now, cameraKm: cameraKm, focusKm: focusKm, focusRadius: focusRadius, arriving: true)
             }
             crafts[i] = c
-            place(c, focusKm: focusKm, cameraKm: cameraKm)
+            place(c, entity: entity, focusKm: focusKm, cameraKm: cameraKm)
             return
         }
-        if now >= c.until {
+        if now >= c.until, !isObserved(entity) {
             switchPhase(&c, now: now, cameraKm: cameraKm, focusKm: focusKm)
         }
         switch c.phase {
@@ -593,31 +503,32 @@ final class UFOField {
             break
         case .hover:
             break
-        case .cruise, .dash:
+        case .arrive, .cruise, .dash, .depart:
             c.pos = c.pos + c.vel * dt
         case .zig:
             c.pos = c.pos + c.vel * dt
             let w = 14.0 + Double(i)
             c.pos = c.pos + c.zigAxis * (c.zigAmp * sin(now * w) * dt * w)
-        case .blink:
-            c.pos = c.pos + c.vel * 0.4 * dt
-            let period = max(c.blinkEvery, 0.06)
-            c.blinkOn = Int(now / period) % 2 == 0
         }
         if occludes(c.pos, cameraKm: cameraKm, focusKm: focusKm, focusRadius: focusRadius) {
-            vanish(&c, now: now, soon: false)
+            // Steer around the body; do not vanish.
+            rightAngle(&c, camDist: max(length(focusKm - cameraKm), 1_000))
         }
-        if length(c.pos - cameraKm) > length(focusKm - cameraKm) * 4 + 1e7 {
-            vanish(&c, now: now, soon: false)
+        if c.phase == .depart, !isObserved(entity) {
+            let far = length(c.pos - cameraKm) > length(focusKm - cameraKm) * 8 + 2e7
+            if far { finishDepart(&c, now: now) }
         }
         crafts[i] = c
-        place(c, focusKm: focusKm, cameraKm: cameraKm)
+        place(c, entity: entity, focusKm: focusKm, cameraKm: cameraKm)
     }
 
-    private func spawn(_ c: inout Craft, now: CFTimeInterval, cameraKm: V3, focusKm: V3, focusRadius: Double) {
+    private func spawn(_ c: inout Craft, now: CFTimeInterval, cameraKm: V3, focusKm: V3,
+                       focusRadius: Double, arriving: Bool) {
+        // Start well off-axis and far, then fly in so the craft never pops into existence.
         var p = offAxisPoint(cameraKm: cameraKm, focusKm: focusKm, focusRadius: focusRadius, inward: false)
+        p = cameraKm + (p - cameraKm) * 2.4
         if occludes(p, cameraKm: cameraKm, focusKm: focusKm, focusRadius: focusRadius) {
-            p = offAxisPoint(cameraKm: cameraKm, focusKm: focusKm, focusRadius: focusRadius, inward: true)
+            p = offAxisPoint(cameraKm: cameraKm, focusKm: focusKm, focusRadius: focusRadius, inward: false)
         }
         c.pos = p
         let dest = offAxisPoint(cameraKm: cameraKm, focusKm: focusKm, focusRadius: focusRadius, inward: true)
@@ -627,15 +538,12 @@ final class UFOField {
         let speed = camDist * (0.55 + 0.7 * rnd())
         c.vel = normalize(dir) * speed
         c.active = true
-        c.blinkOn = true
         c.node.isHidden = false
         if c.kind == .orbs {
             arrangeFormation(&c, scale: camDist * 0.012)
-            c.phase = Bool.random() ? .cruise : .hover
-        } else {
-            c.phase = .cruise
         }
-        c.until = now + (c.phase == .hover ? 0.5 + rnd() * 1.2 : 0.6 + rnd() * 1.6)
+        c.phase = arriving ? .arrive : .cruise
+        c.until = now + (arriving ? 1.4 + rnd() * 1.2 : 0.6 + rnd() * 1.6)
     }
 
     private func switchPhase(_ c: inout Craft, now: CFTimeInterval, cameraKm: V3, focusKm: V3) {
@@ -643,53 +551,68 @@ final class UFOField {
         let roll = rnd()
         switch c.phase {
         case .away:
-            spawn(&c, now: now, cameraKm: cameraKm, focusKm: focusKm, focusRadius: 1)
+            spawn(&c, now: now, cameraKm: cameraKm, focusKm: focusKm, focusRadius: 1, arriving: true)
+        case .arrive:
+            c.phase = roll < 0.45 ? .hover : .cruise
+            if c.phase == .hover { c.vel = c.vel * 0.15 }
+            c.until = now + 0.5 + rnd() * 1.6
         case .cruise:
             if roll < 0.22 {
                 c.phase = .hover; c.vel = .zero; c.until = now + 0.35 + rnd() * 1.4
-            } else if roll < 0.48 {
+            } else if roll < 0.52 {
                 rightAngle(&c, camDist: camDist)
                 c.phase = .cruise; c.until = now + 0.4 + rnd() * 1.2
-            } else if roll < 0.68 {
+            } else if roll < 0.72 {
                 c.phase = .dash
                 c.vel = c.vel * (8 + 16 * rnd())
                 if length(c.vel) < 1 { c.vel = V3(1, 0, 0) * camDist * 8 }
-                c.until = now + 0.12 + rnd() * 0.28
-            } else if roll < 0.84 {
+                c.until = now + 0.18 + rnd() * 0.35
+            } else if roll < 0.90 {
                 c.phase = .zig
                 c.zigAmp = camDist * (0.04 + 0.06 * rnd())
                 c.zigAxis = perp(c.vel)
                 c.until = now + 0.4 + rnd() * 1.0
             } else {
-                c.phase = .blink
-                c.blinkEvery = 0.07 + rnd() * 0.16
-                c.until = now + 0.7 + rnd() * 1.3
+                beginDepart(&c, now: now, cameraKm: cameraKm, focusKm: focusKm)
             }
         case .hover:
-            if roll < 0.55 {
+            if roll < 0.6 {
                 rightAngle(&c, camDist: camDist)
                 c.phase = .cruise; c.until = now + 0.5 + rnd() * 1.3
             } else {
                 c.phase = .dash
                 let dir = perp(V3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5))
                 c.vel = dir * camDist * (6 + 14 * rnd())
-                c.until = now + 0.12 + rnd() * 0.25
+                c.until = now + 0.18 + rnd() * 0.3
             }
         case .zig:
-            if roll < 0.5 { rightAngle(&c, camDist: camDist); c.phase = .cruise; c.until = now + 0.5 + rnd() }
-            else { vanish(&c, now: now, soon: roll < 0.7) }
-        case .dash, .blink:
-            vanish(&c, now: now, soon: rnd() < 0.4)
+            if roll < 0.55 { rightAngle(&c, camDist: camDist); c.phase = .cruise; c.until = now + 0.5 + rnd() }
+            else { beginDepart(&c, now: now, cameraKm: cameraKm, focusKm: focusKm) }
+        case .dash:
+            if roll < 0.5 { c.phase = .cruise; c.vel = c.vel * 0.2; c.until = now + 0.6 + rnd() }
+            else { beginDepart(&c, now: now, cameraKm: cameraKm, focusKm: focusKm) }
+        case .depart:
+            finishDepart(&c, now: now)
         }
     }
 
-    private func vanish(_ c: inout Craft, now: CFTimeInterval, soon: Bool) {
+    private func beginDepart(_ c: inout Craft, now: CFTimeInterval, cameraKm: V3, focusKm: V3) {
+        c.phase = .depart
+        c.active = true
+        c.node.isHidden = false
+        let away = normalize(c.pos - cameraKm)
+        let camDist = max(length(focusKm - cameraKm), 1_000)
+        let spd = max(length(c.vel), camDist * 4) * (2.5 + 3 * rnd())
+        c.vel = away * spd
+        c.until = now + 2.5 + rnd() * 2.0
+    }
+
+    private func finishDepart(_ c: inout Craft, now: CFTimeInterval) {
         c.active = false
         c.phase = .away
         c.node.isHidden = true
         c.vel = .zero
-        c.until = now + (soon ? 0.8 + rnd() * 2.5 : 4 + rnd() * 12)
-        if demo { c.until = now + 0.4 }
+        c.until = now + (demo ? 0.6 : 4 + rnd() * 12)
     }
 
     private func rightAngle(_ c: inout Craft, camDist: Double) {
@@ -710,9 +633,8 @@ final class UFOField {
         }
     }
 
-    private func place(_ c: Craft, focusKm: V3, cameraKm: V3) {
-        let camDist = max(length(c.pos - cameraKm), 1)
-        let size = min(max(camDist * 0.0055, 8), camDist * 0.02) / SolarRenderer.unitKm
+    private func place(_ c: Craft, entity: UFOEntity, focusKm: V3, cameraKm: V3) {
+        let size = UFOSpots.trueRadiusKm(entity) / SolarRenderer.unitKm
         let rel = (c.pos - focusKm).sceneUnits
         c.node.simdPosition = rel
         if c.kind == .saucer {
@@ -725,340 +647,322 @@ final class UFOField {
         } else {
             for (j, m) in c.members.enumerated() {
                 m.simdPosition = c.memberOff[j].sceneUnits
-                m.simdScale = SIMD3<Float>(repeating: Float(size * 0.45))
+                m.simdScale = SIMD3<Float>(repeating: Float(size))
             }
         }
-        if c.phase == .blink {
-            c.node.isHidden = !c.blinkOn
-        } else if c.active {
-            c.node.isHidden = false
-        }
+        c.node.isHidden = !c.active
     }
 
     // MARK: Siphons
 
     private func stepSiphons(dt: CFTimeInterval, now: CFTimeInterval, focusKm: V3,
-                             cameraKm: V3, sunKm: V3, sunR: Double, force: Bool) {
-        let anyActive = siphons.contains(where: { $0.active })
-        if !anyActive, now >= nextSiphon || force || demo {
-            if let i = siphons.firstIndex(where: { !$0.active }) {
-                appearSiphon(i, now: now, cameraKm: cameraKm, sunKm: sunKm, sunR: sunR)
-            }
+                             cameraKm: V3, st: EphemerisState,
+                             sunKm: V3, sunR: Double, force: Bool) {
+        // Keep at least the cinematic siphon present when UFO mode is on so it never
+        // pops out of existence, including from far away. A second siphon may join it.
+        if force || demo {
+            if !siphons[0].active { appearSiphon(0, now: now, st: st) }
+            siphons[0].until = now + 30
+        } else if !siphons[0].active, now >= nextSiphon {
+            appearSiphon(0, now: now, st: st)
+        }
+        if siphons[0].active, !siphons[1].active, now >= nextSiphon + 6, !force, !demo {
+            appearSiphon(1, now: now, st: st)
         }
         for i in siphons.indices {
-            guard siphons[i].active else {
-                siphons[i].body.isHidden = true
-                siphons[i].beam.isHidden = true
-                continue
-            }
             var s = siphons[i]
-            if now >= s.until, !force {
-                s.active = false
+            if !s.active {
                 s.body.isHidden = true
                 s.beam.isHidden = true
-                nextSiphon = now + (demo ? 3 : 8 + rnd() * 18)
                 siphons[i] = s
                 continue
             }
-            var r = s.pos - sunKm
-            if length(r) < sunR * 1.4 { r = normalize(r) * sunR * 2.4 }
-            let axis = cross(r, cameraKm - sunKm)
-            let drift = (demo || force ? 0.04 : 0.07) * dt
-            if length(axis) > 1e-8 {
-                let ax = normalize(axis)
-                let cA = cos(drift), sA = sin(drift)
-                r = r * cA + cross(ax, r) * sA
+            let L = UFOSpots.siphonLayout(st: st, index: i)
+            if force || demo, i == 0 {
+                s.pos = L.sphere
+            } else if now >= s.until, !force, !isObserved(.spot(.sunAnomalies)) {
+                // Fly the sphere off the limb into space; hide only once it is far.
+                let out = normalize(s.pos - sunKm)
+                s.pos = s.pos + out * (sunR * 0.8 * dt)
+                if length(s.pos - sunKm) > sunR * 18 {
+                    s.active = false
+                    s.body.isHidden = true
+                    s.beam.isHidden = true
+                    nextSiphon = now + (demo ? 3 : 8 + rnd() * 18)
+                    siphons[i] = s
+                    continue
+                }
+            } else {
+                // Tiny limb drift, still overlapping the photosphere.
+                s.pos = L.sphere
             }
-            s.pos = sunKm + r
-            let fadeIn = 0.9
-            let fadeOut = 1.3
-            let tLeft = s.until - now
-            let birth = s.fade
-            var alpha = 1.0
-            if now - birth < fadeIn { alpha = max(0, (now - birth) / fadeIn) }
-            if !force, tLeft < fadeOut { alpha = min(alpha, max(0, tLeft / fadeOut)) }
+            let attach = (force || demo) && i == 0 ? L.attach : sunKm + normalize(s.pos - sunKm) * sunR
+            let tubeFrom = (force || demo) && i == 0 ? L.tubeFrom : s.pos + normalize(attach - s.pos) * (L.sphereRadiusKm * 0.92)
+            let sphereR = (force || demo) && i == 0 ? L.sphereRadiusKm : UFOSpots.siphonLayout(st: st, index: i).sphereRadiusKm
 
-            let bodySize = (sunR * (0.07 + 0.05 * (Double(i) * 0.3))) / SolarRenderer.unitKm
             s.body.isHidden = false
             s.body.simdPosition = (s.pos - focusKm).sceneUnits
-            s.body.simdScale = SIMD3<Float>(repeating: Float(bodySize))
-            if let m = s.body.geometry?.firstMaterial {
-                m.emission.intensity = CGFloat(0.2 + 0.5 * alpha)
-                m.transparency = 0
-            }
+            s.body.simdScale = SIMD3<Float>(repeating: Float(sphereR / SolarRenderer.unitKm))
 
-            let surface = sunKm + normalize(s.pos - sunKm) * sunR
-            let along = s.pos - surface
+            let along = attach - tubeFrom
             let len = length(along) / SolarRenderer.unitKm
-            let mid = (surface - focusKm).sceneUnits
+            s.beam.isHidden = false
+            s.beam.simdPosition = (tubeFrom - focusKm).sceneUnits
             let dirS = along.sceneUnits
             let dlen = simd_length(dirS)
-            s.beam.isHidden = false
-            s.beam.simdPosition = mid
             if dlen > 1e-8 {
-                let y = dirS / dlen
-                s.beam.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: y)
+                s.beam.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: dirS / dlen)
             }
-            let thick = Float(max(bodySize * 0.18, len * 0.008))
-            s.beam.simdScale = SIMD3<Float>(thick, Float(len), thick)
-            if let m = s.beam.geometry?.firstMaterial {
-                m.transparency = CGFloat(1 - 0.55 * alpha)
-            }
+            let thick = max(sphereR * 0.035, 2_000) / SolarRenderer.unitKm
+            s.beam.simdScale = SIMD3<Float>(Float(thick), Float(max(len, 1e-6)), Float(thick))
             siphons[i] = s
         }
     }
 
-    private func appearSiphon(_ i: Int, now: CFTimeInterval, cameraKm: V3, sunKm: V3, sunR: Double) {
+    private func appearSiphon(_ i: Int, now: CFTimeInterval, st: EphemerisState) {
         var s = siphons[i]
-        let toCam = cameraKm - sunKm
-        var right = cross(toCam, V3(0, 0, 1))
-        if length(right) < 1 { right = V3(1, 0, 0) }
-        right = normalize(right)
-        let up = normalize(cross(right, toCam))
-        let ang = (rnd() - 0.5) * 0.9
-        let el = 0.15 + rnd() * 0.6
-        let dir = normalize(normalize(toCam) * 0.15 + right * sin(ang) + up * el)
-        let rad = sunR * (2.2 + rnd() * 5.5)
-        s.pos = sunKm + dir * rad
+        let L = UFOSpots.siphonLayout(st: st, index: i)
+        s.pos = L.sphere
         s.active = true
         s.fade = now
-        s.until = now + (demo ? 8 : 4.5 + rnd() * 6)
+        s.until = now + (demo ? 20 : 8 + rnd() * 10)
+        s.body.isHidden = false
+        s.beam.isHidden = false
         siphons[i] = s
         nextSiphon = s.until + (demo ? 3 : 8 + rnd() * 18)
     }
 
     // MARK: Located anomalies
-
-    private func near(_ body: V3, cameraKm: V3, limit: Double) -> Bool {
-        length(cameraKm - body) < limit
-    }
+    // Always keep the 3D models in the scene at true size when UFO mode is on.
+    // Never hide them because the camera is far, and never enlarge them to a minimum size.
 
     private func placeNearSun(now: CFTimeInterval, focusKm: V3, cameraKm: V3,
-                              st: EphemerisState, pinned: UFOSpot?, demo: String?) {
+                              st: EphemerisState, pinned: UFOEntity?, demo: String?) {
         let sunR = Catalog.body(.sun).radiusKm
-        let close = near(st[.sun], cameraKm: cameraKm, limit: sunR * 80)
-        let force = pinned == .sunAnomalies || demo == "ufo"
-        if force { sohoOn = true; sohoUntil = now + 8 }
-        else if !sohoOn, close, now >= sohoUntil {
-            sohoOn = rnd() < 0.55
-            sohoUntil = now + (sohoOn ? 7 + rnd() * 8 : 10 + rnd() * 16)
-        } else if sohoOn, now >= sohoUntil, !force {
-            sohoOn = false
-            sohoUntil = now + 10 + rnd() * 18
-        }
-        let show = sohoOn && (close || force)
-        sohoSphere.isHidden = !show
-        sohoCube.isHidden = !show
-        guard show else { return }
+        sohoSphere.isHidden = false
+        sohoCube.isHidden = false
         let sp = UFOSpots.sohoSphere(now: now, st: st, cam: cameraKm)
         let cu = UFOSpots.sohoCube(now: now, st: st, cam: cameraKm)
         sohoSphere.simdPosition = (sp - focusKm).sceneUnits
         sohoCube.simdPosition = (cu - focusKm).sceneUnits
+        // Reported "planet-sized" near-Sun objects, fixed (not distance-scaled).
         let rs = Float(sunR * 0.22 / SolarRenderer.unitKm)
         let rc = Float(sunR * 0.18 / SolarRenderer.unitKm)
         sohoSphere.simdScale = SIMD3<Float>(repeating: rs)
         sohoCube.simdScale = SIMD3<Float>(repeating: rc)
         sohoCube.simdEulerAngles = SIMD3<Float>(0.3, Float(now * 0.08), 0.2)
+        _ = pinned; _ = demo
     }
 
     private func placeEarthVisitors(now: CFTimeInterval, focusKm: V3, cameraKm: V3,
-                                    st: EphemerisState, pinned: UFOSpot?, demo: String?) {
+                                    st: EphemerisState, pinned: UFOEntity?, demo: String?) {
         let earth = st[.earth]
-        let close = near(earth, cameraKm: cameraKm, limit: 250_000)
         let shotEarth = demo == "ufoearth"
+        let pinBK = pinned?.spot == .blackKnight || shotEarth
+        let p = UFOSpots.blackKnight(now: now, st: st)
+        blackKnight.isHidden = false
+        blackKnight.simdPosition = (p - focusKm).sceneUnits
+        let bk = Float(UFOSpots.trueRadiusKm(.spot(.blackKnight)) / SolarRenderer.unitKm)
+        blackKnight.simdScale = SIMD3<Float>(repeating: bk)
+        _ = pinBK
 
-        // Black Knight — almost always in its orbit when you are near Earth; fades at range.
-        let showBK = close || pinned == .blackKnight || shotEarth
-        blackKnight.isHidden = !showBK
-        if showBK {
-            let p = UFOSpots.blackKnight(now: now, st: st)
-            blackKnight.simdPosition = (p - focusKm).sceneUnits
-            let d = max(length(p - cameraKm), 1)
-            let size = min(max(80.0, d * 0.004), 400) / SolarRenderer.unitKm
-            blackKnight.simdScale = SIMD3<Float>(repeating: Float(size))
-        }
-
-        placeCluster(stsDots, center: UFOSpots.sts75Center(now: now, st: st, pinned: pinned == .sts75 || shotEarth),
+        placeCluster(stsDots, center: UFOSpots.sts75Center(now: now, st: st,
+                                                           pinned: pinned?.spot == .sts75 || shotEarth || demo == "ufosts75"),
                      now: now, focusKm: focusKm, cameraKm: cameraKm,
-                     show: gated(now, until: &stsUntil, close: close, force: pinned == .sts75 || shotEarth, period: 16),
-                     spacing: 18, line: true, size: 2.4)
+                     spacing: 0.8, line: true,
+                     sizeKm: UFOSpots.trueRadiusKm(.spot(.sts75)))
 
-        placeCluster(issLights, center: UFOSpots.issLightsCenter(now: now, st: st, pinned: pinned == .issLights || shotEarth),
+        placeCluster(issLights, center: UFOSpots.issLightsCenter(now: now, st: st,
+                                                                 pinned: pinned?.spot == .issLights || shotEarth || demo == "ufoiss"),
                      now: now, focusKm: focusKm, cameraKm: cameraKm,
-                     show: gated(now, until: &issUntil, close: close, force: pinned == .issLights || shotEarth, period: 14),
-                     spacing: 12, line: false, size: 2.0, twinkle: true)
+                     spacing: 0.35, line: false,
+                     sizeKm: UFOSpots.trueRadiusKm(.spot(.issLights)), twinkle: true)
 
         placePhoenix(now: now, focusKm: focusKm, cameraKm: cameraKm, st: st,
-                     show: gated(now, until: &phoenixUntil, close: close, force: pinned == .phoenix || shotEarth, period: 18),
-                     pinned: pinned == .phoenix || shotEarth)
+                     pinned: pinned?.spot == .phoenix || shotEarth || demo == "ufophoenix")
 
-        let showTT = close || pinned == .ticTac || shotEarth
-        let ttForce = pinned == .ticTac || shotEarth
-        if ttForce { ticUntil = now + 10 }
-        let ttOn = ttForce || (showTT && now < ticUntil) || gated(now, until: &ticUntil, close: close, force: ttForce, period: 12)
-        ticTac.isHidden = !ttOn
-        if ttOn {
-            let p = UFOSpots.ticTac(now: now, st: st, pinned: ttForce)
-            ticTac.simdPosition = (p - focusKm).sceneUnits
-            let d = max(length(p - cameraKm), 1)
-            let size = min(max(0.4, d * 0.0045), 8) / SolarRenderer.unitKm
-            ticTac.simdScale = SIMD3<Float>(repeating: Float(size))
-            let velGuess = cross(p - earth, V3(0, 0, 1))
-            if length(velGuess) > 1 {
-                let fwd = normalize(Frames.eclToScene * velGuess)
-                ticTac.simdOrientation = simd_quatf(from: SIMD3<Float>(1, 0, 0),
-                                                    to: SIMD3<Float>(Float(fwd.x), Float(fwd.y), Float(fwd.z)))
-            }
+        let ttPin = pinned?.spot == .ticTac || shotEarth || demo == "ufotictac"
+        let tp = UFOSpots.ticTac(now: now, st: st, pinned: ttPin)
+        ticTac.isHidden = false
+        ticTac.simdPosition = (tp - focusKm).sceneUnits
+        let ts = Float(UFOSpots.trueRadiusKm(.spot(.ticTac)) * 2 / SolarRenderer.unitKm) // capsule length ~ 2 r
+        ticTac.simdScale = SIMD3<Float>(repeating: ts)
+        let velGuess = cross(tp - earth, V3(0, 0, 1))
+        if length(velGuess) > 1 {
+            let fwd = normalize(Frames.eclToScene * velGuess)
+            ticTac.simdOrientation = simd_quatf(from: SIMD3<Float>(1, 0, 0),
+                                                to: SIMD3<Float>(Float(fwd.x), Float(fwd.y), Float(fwd.z)))
         }
     }
 
     private func placePhoenix(now: CFTimeInterval, focusKm: V3, cameraKm: V3,
-                              st: EphemerisState, show: Bool, pinned: Bool) {
+                              st: EphemerisState, pinned: Bool) {
         let c = UFOSpots.phoenixCenter(now: now, st: st, pinned: pinned)
         var along = cross(c - st[.earth], V3(0, 0, 1))
         if length(along) < 1 { along = V3(1, 0, 0) }
         along = normalize(along)
         let up = normalize(c - st[.earth])
         let n = phoenixLights.count
+        let sizeKm = UFOSpots.trueRadiusKm(.spot(.phoenix))
         for i in 0..<n {
             let t = Double(i) - Double(n - 1) / 2
-            let p = c + along * (t * 9) + up * (abs(t) * 3.2)
-            phoenixLights[i].isHidden = !show
-            if show {
-                let d = max(length(p - cameraKm), 1)
-                let size = min(max(1.2, d * 0.0022), 6) / SolarRenderer.unitKm
-                phoenixLights[i].simdPosition = (p - focusKm).sceneUnits
-                phoenixLights[i].simdScale = SIMD3<Float>(repeating: Float(size))
-            }
+            let p = c + along * (t * 0.35) + up * (abs(t) * 0.12)
+            phoenixLights[i].isHidden = false
+            let size = sizeKm / SolarRenderer.unitKm
+            phoenixLights[i].simdPosition = (p - focusKm).sceneUnits
+            phoenixLights[i].simdScale = SIMD3<Float>(repeating: Float(size))
         }
+        _ = cameraKm
     }
 
     private func placeCluster(_ nodes: [SCNNode], center: V3, now: CFTimeInterval,
-                              focusKm: V3, cameraKm: V3, show: Bool,
-                              spacing: Double, line: Bool, size: Double, twinkle: Bool = false) {
+                              focusKm: V3, cameraKm: V3,
+                              spacing: Double, line: Bool, sizeKm: Double, twinkle: Bool = false) {
         for (i, n) in nodes.enumerated() {
-            n.isHidden = !show
-            guard show else { continue }
+            n.isHidden = false
             let t = Double(i) - Double(nodes.count - 1) / 2
             let wobble = V3(sin(now * 0.7 + Double(i)), cos(now * 0.5 + Double(i) * 1.3), sin(now * 0.4 + Double(i)))
             let off = line
-                ? V3(t * spacing, 0, sin(t * 0.4) * spacing * 0.2) + wobble * 3
+                ? V3(t * spacing, 0, sin(t * 0.4) * spacing * 0.2) + wobble * (spacing * 0.15)
                 : wobble * (spacing * (0.6 + 0.3 * Double(i % 3)))
             let p = center + off
-            let d = max(length(p - cameraKm), 1)
-            var s = min(max(size, d * 0.0016), 8) / SolarRenderer.unitKm
+            var s = sizeKm / SolarRenderer.unitKm
             if twinkle { s *= 0.7 + 0.5 * (0.5 + 0.5 * sin(now * 7 + Double(i) * 1.7)) }
             n.simdPosition = (p - focusKm).sceneUnits
             n.simdScale = SIMD3<Float>(repeating: Float(s))
         }
+        _ = cameraKm
     }
 
     private func placeSaturn(now: CFTimeInterval, focusKm: V3, cameraKm: V3,
-                             st: EphemerisState, pinned: UFOSpot?, demo: String?) {
-        let close = near(st[.saturn], cameraKm: cameraKm, limit: 800_000)
-        let force = pinned == .saturnObject || demo == "ufosaturn"
-        let show = force || gated(now, until: &saturnUntil, close: close, force: force, period: 20)
-        saturnObj.isHidden = !show
-        guard show else { return }
+                             st: EphemerisState, pinned: UFOEntity?, demo: String?) {
         let p = UFOSpots.saturnObject(now: now, st: st)
         let axis = UFOSpots.saturnAxis(now: now, st: st)
+        saturnObj.isHidden = false
         saturnObj.simdPosition = (p - focusKm).sceneUnits
         let axisS = (Frames.eclToScene * axis)
         let a = SIMD3<Float>(Float(axisS.x), Float(axisS.y), Float(axisS.z))
         saturnObj.simdOrientation = simd_quatf(from: SIMD3<Float>(1, 0, 0), to: simd_normalize(a))
-        // ~9,000 km long so it reads against the rings from a close Saturn view.
-        let len = Float(9_000 / SolarRenderer.unitKm)
+        let len = Float(UFOSpots.trueRadiusKm(.spot(.saturnObject)) * 2 / SolarRenderer.unitKm)
         saturnObj.simdScale = SIMD3<Float>(len, len, len)
+        _ = pinned; _ = demo; _ = cameraKm
     }
 
     private func placeOumuamua(now: CFTimeInterval, focusKm: V3, cameraKm: V3,
-                               st: EphemerisState, pinned: UFOSpot?, demo: String?) {
-        let force = pinned == .oumuamua || demo == "ufoumuamua"
+                               st: EphemerisState, pinned: UFOEntity?, demo: String?) {
+        let force = pinned?.spot == .oumuamua || demo == "ufoumuamua"
         let (p, axis) = UFOSpots.oumuamua(now: now, pinned: force)
-        let d = length(p - cameraKm)
-        let show = force || d < 4e7
-        oumuamua.isHidden = !show
-        guard show else { return }
+        oumuamua.isHidden = false
         oumuamua.simdPosition = (p - focusKm).sceneUnits
         let axisS = Frames.eclToScene * axis
         oumuamua.simdOrientation = simd_quatf(from: SIMD3<Float>(1, 0, 0),
                                               to: SIMD3<Float>(Float(axisS.x), Float(axisS.y), Float(axisS.z)))
         oumuamua.simdEulerAngles.x += Float(now * 0.15)
-        let len = Float(40 / SolarRenderer.unitKm)   // 40 km cigar
+        let len = Float(UFOSpots.trueRadiusKm(.spot(.oumuamua)) * 2 / SolarRenderer.unitKm)
         oumuamua.simdScale = SIMD3<Float>(len, len, len)
+        _ = cameraKm
     }
 
     private func placeMoonApollo(now: CFTimeInterval, focusKm: V3, cameraKm: V3,
-                                 st: EphemerisState, pinned: UFOSpot?, demo: String?) {
-        let close = near(st[.moon], cameraKm: cameraKm, limit: 40_000)
-        let force = pinned == .apollo || demo == "ufomoon"
-        let show = force || gated(now, until: &apolloUntil, close: close, force: force, period: 15)
+                                 st: EphemerisState, pinned: UFOEntity?, demo: String?) {
+        let force = pinned?.spot == .apollo || demo == "ufoapollo"
         let c = UFOSpots.apolloCenter(now: now, st: st, pinned: force)
         var right = cross(c - st[.moon], V3(0, 0, 1))
         if length(right) < 1 { right = V3(1, 0, 0) }
         right = normalize(right)
         let up = normalize(cross(right, c - st[.moon]))
+        let sizeKm = UFOSpots.trueRadiusKm(.spot(.apollo))
         for (i, n) in apolloOrbs.enumerated() {
-            n.isHidden = !show
-            guard show else { continue }
+            n.isHidden = false
             let t = Double(i) - 2
-            let p = c + right * (t * 22) + up * (sin(now * 0.6 + Double(i)) * 10)
-            let d = max(length(p - cameraKm), 1)
-            let size = min(max(1.5, d * 0.0028), 12) / SolarRenderer.unitKm
+            let p = c + right * (t * 0.25) + up * (sin(now * 0.6 + Double(i)) * 0.08)
+            let size = sizeKm / SolarRenderer.unitKm
             n.simdPosition = (p - focusKm).sceneUnits
             n.simdScale = SIMD3<Float>(repeating: Float(size))
         }
+        _ = cameraKm
     }
 
-    private func placeSky(now: CFTimeInterval, pinned: UFOSpot?, demo: String?) {
-        let wowA = (pinned == .wow || demo == "ufowow") ? 1.0 : UFOSpots.wowPulse(now: now)
-        wowNode.isHidden = wowA < 0.04
+    private func placeSky(now: CFTimeInterval, pinned: UFOEntity?, demo: String?) {
+        let wowA = (pinned?.spot == .wow || demo == "ufowow") ? 1.0 : UFOSpots.wowPulse(now: now)
+        // Stay in the sky at all times; the pulse only changes brightness (no pop-in).
+        wowNode.isHidden = false
         if let m = wowNode.geometry?.firstMaterial {
-            m.transparency = CGFloat(1 - 0.15 * wowA)
+            m.transparency = CGFloat(1 - 0.15 * max(wowA, 0.08))
             m.emission.intensity = CGFloat(0.4 + 2.4 * wowA)
         }
         if let beam = wowNode.childNodes.first, let m = beam.geometry?.firstMaterial {
-            m.transparency = CGFloat(1 - 0.45 * wowA)
+            m.transparency = CGFloat(1 - 0.45 * max(wowA, 0.08))
         }
-        let b = (pinned == .tabby || demo == "ufotabby") ? min(UFOSpots.tabbyBrightness(now: now), 0.55) : UFOSpots.tabbyBrightness(now: now)
-        let showT = pinned == .tabby || demo == "ufotabby" || b < 0.98 || demo != nil
-        // Always quietly present so a fly-to has a star to look at; dimming is the event.
+        let b = (pinned?.spot == .tabby || demo == "ufotabby") ? min(UFOSpots.tabbyBrightness(now: now), 0.55) : UFOSpots.tabbyBrightness(now: now)
         tabbyNode.isHidden = false
-        tabbyRing.isHidden = !(b < 0.85 || pinned == .tabby || demo == "ufotabby")
+        tabbyRing.isHidden = false
         if let m = tabbyNode.geometry?.firstMaterial {
             m.emission.intensity = CGFloat(0.3 + 2.2 * b)
-            m.transparency = CGFloat(1 - 0.12 * b)
+            m.transparency = CGFloat(1 - 0.12 * max(b, 0.15))
         }
         tabbyRing.opacity = CGFloat(0.25 + 0.45 * (1 - b))
-        _ = showT
-    }
-
-    private func gated(_ now: CFTimeInterval, until: inout CFTimeInterval, close: Bool,
-                       force: Bool, period: Double) -> Bool {
-        if force { until = now + period; return true }
-        if !close { return false }
-        if now >= until {
-            until = now + (rnd() < 0.55 ? period * (0.5 + 0.6 * rnd()) : period * (1.2 + rnd()))
-        }
-        // "until" in the future after a show-start means we are in an on window if the last
-        // roll chose a show duration; a simple alternating split of the period keeps it occasional.
-        let on = Int(now / (period * 0.5)) % 3 != 0
-        return on || now < until && until - now < period * 0.6
     }
 
     private func seedDemo(now: CFTimeInterval, cameraKm: V3, focusKm: V3, sunKm: V3, sunR: Double) {
         if !crafts[0].active, now > 0.2 {
-            spawn(&crafts[0], now: now, cameraKm: cameraKm, focusKm: focusKm, focusRadius: Catalog.body(.sun).radiusKm)
+            spawn(&crafts[0], now: now, cameraKm: cameraKm, focusKm: focusKm,
+                  focusRadius: Catalog.body(.sun).radiusKm, arriving: false)
         }
         if let i = crafts.firstIndex(where: { $0.kind == .orbs && !$0.active }), now > 0.4 {
-            spawn(&crafts[i], now: now, cameraKm: cameraKm, focusKm: focusKm, focusRadius: Catalog.body(.sun).radiusKm)
+            spawn(&crafts[i], now: now, cameraKm: cameraKm, focusKm: focusKm,
+                  focusRadius: Catalog.body(.sun).radiusKm, arriving: false)
             crafts[i].phase = .hover
             crafts[i].vel = .zero
             crafts[i].until = now + 8
         }
         if !siphons[0].active, now > 0.3 {
-            appearSiphon(0, now: now, cameraKm: cameraKm, sunKm: sunKm, sunR: sunR)
+            appearSiphon(0, now: now, st: Ephemeris.state(jd: 2_460_000))
         }
+        _ = sunKm; _ = sunR
+    }
+
+    private func publishTracks(now: CFTimeInterval, focusKm: V3, cameraKm: V3, st: EphemerisState) {
+        var out: [UFOTrack] = []
+        func add(_ entity: UFOEntity, _ pos: V3, _ vel: V3, _ fwd: V3) {
+            var f = fwd
+            if length(f) < 1e-8 { f = length(vel) > 1 ? vel : V3(1, 0, 0) }
+            out.append(UFOTrack(entity: entity, position: pos, velocity: vel,
+                                radiusKm: UFOSpots.trueRadiusKm(entity), forward: normalize(f)))
+        }
+        for i in crafts.indices where crafts[i].active {
+            add(craftEntity(i), crafts[i].pos, crafts[i].vel, crafts[i].vel)
+        }
+        if siphons[0].active {
+            add(.spot(.sunAnomalies), siphons[0].pos, .zero, siphons[0].pos - st[.sun])
+        }
+        add(.spot(.blackKnight), UFOSpots.blackKnight(now: now, st: st), .zero,
+            cross(UFOSpots.blackKnight(now: now, st: st) - st[.earth], V3(0, 0, 1)))
+        add(.spot(.saturnObject), UFOSpots.saturnObject(now: now, st: st), .zero,
+            UFOSpots.saturnAxis(now: now, st: st))
+        let (op, oa) = UFOSpots.oumuamua(now: now, pinned: pinned?.spot == .oumuamua)
+        add(.spot(.oumuamua), op, oa * 20, oa)
+        add(.spot(.ticTac), UFOSpots.ticTac(now: now, st: st, pinned: pinned?.spot == .ticTac), .zero,
+            cross(UFOSpots.ticTac(now: now, st: st, pinned: pinned?.spot == .ticTac) - st[.earth], V3(0, 0, 1)))
+        add(.spot(.sts75), UFOSpots.sts75Center(now: now, st: st, pinned: pinned?.spot == .sts75), .zero, V3(1, 0, 0))
+        add(.spot(.issLights), UFOSpots.issLightsCenter(now: now, st: st, pinned: pinned?.spot == .issLights), .zero, V3(1, 0, 0))
+        add(.spot(.phoenix), UFOSpots.phoenixCenter(now: now, st: st, pinned: pinned?.spot == .phoenix), .zero, V3(1, 0, 0))
+        add(.spot(.apollo), UFOSpots.apolloCenter(now: now, st: st, pinned: pinned?.spot == .apollo), .zero, V3(1, 0, 0))
+        let cyd = surfaceEcl(.mars, lat: 40.75, lonEast: -9.46, st: st)
+        add(.spot(.cydonia), cyd, .zero, cyd - st[.mars])
+        let mb = surfaceEcl(.moon, lat: -15, lonEast: 178, st: st)
+        add(.spot(.moonBase), mb, .zero, mb - st[.moon])
+        let ph = surfaceEcl(.phobos, lat: 7.4, lonEast: -159.6, st: st)
+        add(.spot(.phobosMonolith), ph, .zero, ph - st[.phobos])
+        add(.spot(.wow), st[.earth] + UFOSpots.wowDir * (Catalog.body(.earth).radiusKm * 4), .zero, UFOSpots.wowDir)
+        add(.spot(.tabby), st[.sun] + UFOSpots.tabbyDir * 2.4e7, .zero, UFOSpots.tabbyDir)
+        tracks = out
+        _ = focusKm; _ = cameraKm
+    }
+
+    private func surfaceEcl(_ id: BodyID, lat: Double, lonEast: Double, st: EphemerisState) -> V3 {
+        let R = Ephemeris.orientation(id, state: st)
+        return st[id] + R * UFOSpots.localSurface(id: id, lat: lat, lonEast: lonEast, altitude: 0)
     }
 
     // MARK: Geometry helpers

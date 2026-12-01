@@ -16,7 +16,11 @@ struct ContentView: View {
                     TopBar().fitWidth()
                     if store.premiumNoticeVisible { PremiumBanner() }
                     Spacer()
-                    if model.showInfo, let info = model.info { InfoCard(info: info) }
+                    if model.showInfo, let ufo = model.selectedUFO {
+                        UFOInfoCard(entity: ufo)
+                    } else if model.showInfo, let info = model.info {
+                        InfoCard(info: info)
+                    }
                     TimeBar().fitWidth().padding(.horizontal, 4)   // a little more room near the bottom corners
                 }
                 // Inside the safe area, plus a margin that clears the rounded corners. The bars never
@@ -37,7 +41,7 @@ struct ContentView: View {
                 .transition(.opacity)
                 .zIndex(1)
             }
-            if model.arrivalNameVisible, !model.arrivalName.isEmpty {
+            if model.arrivalNameVisible, !model.arrivalName.isEmpty, !model.ufoViewing {
                 VStack(alignment: .leading, spacing: 0) {
                     if !model.viewing {
                         Color.clear.frame(height: 62)
@@ -55,6 +59,29 @@ struct ContentView: View {
                 .transition(.opacity)
                 .zIndex(2)
                 .accessibilityHidden(true)
+            }
+            if model.ufoViewing {
+                VStack {
+                    HStack {
+                        Spacer()
+                        Button {
+                            model.exitUFOView()
+                        } label: {
+                            Label(L("ufo.view.exit"), systemImage: "xmark")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.white)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .accessibilityLabel(L("ufo.view.exit"))
+                    }
+                    .padding(.top, 14)
+                    .padding(.horizontal, 22)
+                    Spacer()
+                }
+                .zIndex(3)
             }
         }
         .animation(.easeInOut(duration: 0.25), value: model.viewing)
@@ -463,6 +490,50 @@ struct InfoCard: View {
         GridRow {
             Text(k).foregroundStyle(.secondary)
             Text(v).monospacedDigit()
+        }
+    }
+}
+
+
+struct UFOInfoCard: View {
+    @EnvironmentObject var model: AppModel
+    let entity: UFOEntity
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(entity.localizedName).font(.title3.weight(.bold))
+                Spacer()
+                Button { withAnimation { model.showInfo = false } } label: {
+                    Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary)
+                }
+                .accessibilityLabel(L("common.close"))
+            }
+            section(L("ufo.info.what"), L("ufo.info.\(entity.infoKey).what"))
+            section(L("ufo.info.reported"), L("ufo.info.\(entity.infoKey).reported"))
+            section(L("ufo.info.official"), L("ufo.info.\(entity.infoKey).official"))
+            if entity.canRide, !model.ufoViewing {
+                Button {
+                    model.enterUFOView()
+                } label: {
+                    Label(L("ufo.view.enter"), systemImage: "viewfinder")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityLabel(L("ufo.view.enter"))
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: 520)
+        .glass()
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    private func section(_ title: String, _ body: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(body).font(.footnote).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

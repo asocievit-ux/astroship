@@ -11,8 +11,8 @@ import AstroCore
 /// Stops start on the sunlit side (~30° phase). A moon is framed with its parent planet visible
 /// behind it, leaning toward the Sun as far as that composition allows.
 ///
-/// Between stops the camera flies quickly through space (ease-in, fast middle, then a long ease-out
-/// so the next body is visible from far away and grows gradually). The flight starts on the exact
+/// Between stops the camera flies with a slow ease-in-out (slow departure and slow arrival, no
+/// abrupt speed changes) so the next body is visible from far away and settles gradually. The flight starts on the exact
 /// current camera pose and lands on the next stop's live arrival with no jump. At every stop the
 /// camera keeps moving in one direction — a constant-rate orbit and a monotonic inward dolly —
 /// so the view is never frozen and never oscillates left/right.

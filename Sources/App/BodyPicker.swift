@@ -20,21 +20,38 @@ struct BodyPicker: View {
                 if model.ufoMode {
                     Section(L("picker.ufospots")) {
                         ForEach(UFOSpot.allCases) { spot in
-                            Button {
-                                model.selectUFOSpot(spot)
-                                dismiss()
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: Self.icon(for: spot))
-                                        .font(.body)
-                                        .foregroundStyle(Color.accentColor)
-                                        .frame(width: 28)
-                                    Text(spot.localizedName)
-                                        .foregroundStyle(.primary)
-                                    Spacer()
+                            HStack(spacing: 8) {
+                                Button {
+                                    model.selectUFOSpot(spot)
+                                    dismiss()
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        UFOSpotThumb(spot: spot)
+                                            .frame(width: 44, height: 44)
+                                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5)
+                                            )
+                                        Text(spot.localizedName)
+                                            .foregroundStyle(.primary)
+                                        Spacer()
+                                    }
+                                }
+                                .accessibilityLabel(spot.localizedName)
+                                if UFOEntity.spot(spot).canRide {
+                                    Button {
+                                        model.selectUFOSpot(spot, enterView: true)
+                                        dismiss()
+                                    } label: {
+                                        Image(systemName: "viewfinder")
+                                            .font(.body)
+                                            .foregroundStyle(Color.accentColor)
+                                            .frame(width: 36, height: 36)
+                                    }
+                                    .accessibilityLabel(L("ufo.view.enter") + ", " + spot.localizedName)
                                 }
                             }
-                            .accessibilityLabel(spot.localizedName)
                         }
                     }
                 }
@@ -65,7 +82,7 @@ struct BodyPicker: View {
         .presentationDetents([.medium, .large])
     }
 
-    private static func icon(for spot: UFOSpot) -> String {
+    fileprivate static func icon(for spot: UFOSpot) -> String {
         switch spot {
         case .cydonia: return "face.smiling"
         case .moonBase: return "building.2"
@@ -121,6 +138,37 @@ struct BodyPicker: View {
             .padding(.trailing, 16)
         }
         .listRowInsets(inset ? EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 0) : EdgeInsets())
+    }
+}
+
+
+/// Photo thumbnail for a UFO Spot row (`Resources/Thumbs/ufo_<spot>.png`).
+struct UFOSpotThumb: View {
+    let spot: UFOSpot
+
+    private static var cache: [UFOSpot: UIImage] = [:]
+    private static func image(_ name: String) -> UIImage? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "Thumbs") else { return nil }
+        return UIImage(contentsOfFile: url.path)
+    }
+
+    var body: some View {
+        if let img = Self.thumb(spot) {
+            Image(uiImage: img).resizable().scaledToFill()
+        } else {
+            Image(systemName: BodyPicker.icon(for: spot))
+                .font(.body)
+                .foregroundStyle(Color.accentColor)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.secondary.opacity(0.2))
+        }
+    }
+
+    private static func thumb(_ spot: UFOSpot) -> UIImage? {
+        if let c = cache[spot] { return c }
+        guard let img = image("ufo_\(spot.rawValue)") else { return nil }
+        cache[spot] = img
+        return img
     }
 }
 

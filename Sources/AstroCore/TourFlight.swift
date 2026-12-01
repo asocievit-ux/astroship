@@ -1,9 +1,10 @@
 import Foundation
 import simd
 
-/// Interpolation for a tour camera move: fast in the middle, the target is looked at early so
-/// it is visible from far away, and the last stretch decelerates smoothly (ease-out) so the
-/// body grows gradually instead of popping in.
+/// Interpolation for a tour camera move. Departures and arrivals both ease slowly
+/// (smoothstep / smootherstep, zero slope at both ends) so there is no abrupt speed
+/// change leaving a body or settling on the next one. The target is looked at early
+/// enough to stay in frame, without a sudden whip-pan.
 public enum TourFlight {
     public static func duration(from: CameraPose, to: CameraPose) -> Double {
         let gap = length(from.position - to.position)
@@ -21,15 +22,15 @@ public enum TourFlight {
         // short hops just smooth so we never reverse along the path.
         let s: Double
         if span <= 460_000 {
-            s = smooth(u)
+            s = smoother(u)
         } else {
             let remaining = mixDistance(from: span, to: 0, u: u)
             s = min(1, max(0, 1 - remaining / span))
         }
         let pos = mix(from.position, to.position, s)
-        let lookT = smooth(min(1, u / 0.10))
+        let lookT = smoother(min(1, u / 0.28))
         let look = mix(from.lookAt, to.lookAt, lookT)
-        let up = slerpUnit(from.up, to.up, smooth(u))
+        let up = slerpUnit(from.up, to.up, smoother(u))
         return CameraPose(position: pos, lookAt: look, up: up)
     }
 
@@ -46,7 +47,7 @@ public enum TourFlight {
         let dir0 = normalize(from.position - target)
         let dir1 = normalize(to.position - target)
         // Direction can settle a little earlier than the close approach.
-        let dir = slerpUnit(dir0, dir1, smooth(min(1, u / 0.70)))
+        let dir = slerpUnit(dir0, dir1, smoother(min(1, u / 0.85)))
         var pos = target + dir * dist
         // Lift scales with the trip (a fixed 40,000 km hop would teleport Phobos→Deimos)
         // and eases with zero slope at both ends so the flight inherits the stop's motion.
@@ -56,33 +57,26 @@ public enum TourFlight {
         let upHint = length(to.up) > 1e-8 ? normalize(to.up) : V3(0, 0, 1)
         let lift = upHint - dir * dot(upHint, dir)
         if length(lift) > 1e-8 { pos += normalize(lift) * liftMax * ease }
-        // Look at the destination early so the target is in frame for most of the trip.
-        let lookT = smooth(min(1, u / 0.18))
+        // Ease the look toward the destination — long enough to avoid a whip-pan flash,
+        // short enough that the next body is in frame for most of the trip.
+        let lookT = smoother(min(1, u / 0.40))
         let look = mix(from.lookAt, to.lookAt, lookT)
-        let up = slerpUnit(from.up, to.up, smooth(u))
+        let up = slerpUnit(from.up, to.up, smoother(u))
         return CameraPose(position: pos, lookAt: look, up: up)
     }
 
-    /// Distance to the target: cruise quickly down to a range where the body is clearly visible,
-    /// then ease-out the final approach. If we are already closer than the destination (a pull-back)
-    /// we just ease-in-out.
+    /// Distance to the target: a single ease-in-out so leaving and arriving are both
+    /// slow, with no mid-flight slope break. Never recede: a short hop must not pull
+    /// the camera out to a larger distance than it started at.
     public static func mixDistance(from d0: Double, to d1: Double, u: Double) -> Double {
         let u = min(max(u, 0), 1)
+        // Already as close as (or closer than) the destination — just ease-in-out.
         if d0 <= d1 * 1.15 {
-            return mix(d0, d1, smooth(u))
+            return mix(d0, d1, smoother(u))
         }
-        // Start the slow approach once the body is a clear disc (~12× the arrival
-        // distance, or 0.4M km). Never recede: a short hop (Phobos→Deimos) must not
-        // pull the camera out to 400,000 km, which looked like a teleport.
-        let approach = min(d0, max(d1 * 12, min(d1 + 400_000, d0)))
-        let split = 0.58
-        if u < split {
-            let v = smooth(u / split)
-            return mix(d0, max(approach, d1), v)
-        }
-        let v = (u - split) / (1 - split)
-        let e = 1 - pow(1 - v, 2.4)   // strong ease-out
-        return mix(max(approach, d1), d1, e)
+        // Never recede on a short hop (Phobos→Deimos must not pull out to 400,000 km).
+        let dest = min(d0, d1)
+        return mix(d0, dest, smoother(u))
     }
 
     public static func mix(_ a: V3, _ b: V3, _ t: Double) -> V3 { a + (b - a) * t }
@@ -90,6 +84,12 @@ public enum TourFlight {
     public static func smooth(_ x: Double) -> Double {
         let c = min(max(x, 0), 1)
         return c * c * (3 - 2 * c)
+    }
+
+    /// Zero first *and* second derivatives at both ends — slower leave and settle than `smooth`.
+    public static func smoother(_ x: Double) -> Double {
+        let c = min(max(x, 0), 1)
+        return c * c * c * (c * (c * 6 - 15) + 10)
     }
 
     public static func slerpUnit(_ a: V3, _ b: V3, _ t: Double) -> V3 {

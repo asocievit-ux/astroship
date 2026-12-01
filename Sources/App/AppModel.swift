@@ -95,9 +95,17 @@ final class AppModel: ObservableObject {
         didSet {
             viewer.ufoMode = ufoMode
             UserDefaults.standard.set(ufoMode, forKey: "ufoMode")
+            if !ufoMode {
+                if ufoViewing { viewer.endUFOView(); ufoViewing = false }
+                selectedUFO = nil
+                if viewer.ufoEntity != nil { viewer.clearFollowLock() }
+            }
         }
     }
     @Published var showInfo = true
+    /// Observed UFO / anomaly (info card). Independent of the parent body `info`.
+    @Published var selectedUFO: UFOEntity?
+    @Published var ufoViewing = false
     /// Viewing mode: every bar and card hidden, only the scene. Any tap brings the controls back.
     @Published var viewing = false
     /// Brief on-screen note shown when Sleep mode starts (about 5 seconds, then fades).
@@ -239,9 +247,15 @@ final class AppModel: ObservableObject {
         if on { v.preferredFramesPerSecond = 60 }
     }
 
-    /// Tap on the 3D view: nearest body within a generous hit area. Returns false if nothing is near.
+    /// Tap on the 3D view: UFOs (when UFO mode is on) or the nearest body. Returns false if nothing is near.
     @discardableResult
     func handleTap(at p: CGPoint) -> Bool {
+        if ufoViewing { exitUFOView(); return true }
+        if ufoMode, let entity = TapPicker.pickUFO(at: p, ufos: viewer.ufoMarkers,
+                                                   bodies: viewer.markers, focus: viewer.focus) {
+            selectUFO(entity)
+            return true
+        }
         guard let id = TapPicker.pick(at: p, markers: viewer.markers, focus: viewer.focus) else { return false }
         select(id)
         return true
@@ -323,19 +337,43 @@ final class AppModel: ObservableObject {
         // that eases out to the wide picker framing. Do not snap via releaseLockedCamera first.
         viewer.beginApproach(to: id)
         focus = id
+        selectedUFO = nil
+        ufoViewing = false
         showInfo = true
     }
 
-    func selectUFOSpot(_ spot: UFOSpot) {
+    func selectUFOSpot(_ spot: UFOSpot, enterView: Bool = false) {
+        selectUFO(.spot(spot), enterView: enterView)
+    }
+
+    func selectUFO(_ entity: UFOEntity, enterView: Bool = false) {
         if touring { endTour(finished: false) }
         showOrbitMenu = false
         hideArrivalName()
         mode = .heliocentric
         viewer.mode = .heliocentric
-        viewer.beginApproach(to: spot)
-        focus = spot.focus
-        showInfo = false
-        showArrivalName(text: spot.localizedName, visibleFor: 5)
+        if ufoViewing { exitUFOView() }
+        viewer.beginApproach(to: entity, enterView: enterView && entity.canRide)
+        focus = entity.focus
+        selectedUFO = entity
+        showInfo = true
+        showArrivalName(text: entity.localizedName, visibleFor: 5)
+    }
+
+    func enterUFOView() {
+        guard ufoMode, let entity = selectedUFO ?? viewer.ufoEntity, entity.canRide else { return }
+        if touring { endTour(finished: false) }
+        showPicker = false
+        selectedUFO = entity
+        viewer.ufoEntity = entity
+        viewer.beginUFOView()
+        ufoViewing = true
+        showArrivalName(text: entity.localizedName, visibleFor: 5)
+    }
+
+    func exitUFOView() {
+        viewer.endUFOView()
+        ufoViewing = false
     }
 
     // MARK: Sleep mode
@@ -415,9 +453,8 @@ final class AppModel: ObservableObject {
         viewer.focus = focus
         self.focus = focus
         let floor: Double
-        if viewer.ufoSpot != nil {
-            let b = Catalog.body(focus)
-            floor = b.radiusKm * max(b.shape.x, b.shape.y, b.shape.z, 1) * 1.015
+        if let entity = viewer.ufoEntity {
+            floor = max(UFOSpots.trueRadiusKm(entity) * 2, 0.03)
         } else {
             floor = ViewerState.minDistance(focus)
         }
@@ -584,9 +621,17 @@ final class AppModel: ObservableObject {
                         periodDays: Catalog.periodDays(id, jd: jd))
         if focus != id { focus = id }
         if let arrived = viewer.takePendingArrival() {
-            // Info card was opened at select-time; it and the name fade 2 s after arrival.
-            // Tapping the body again sets showInfo = true and cancels this task.
-            showArrivalName(for: arrived, dismissInfoAfter: 2)
+            if let entity = viewer.ufoEntity {
+                showArrivalName(text: entity.localizedName, visibleFor: 5)
+                selectedUFO = entity
+                showInfo = true
+                ufoViewing = viewer.ufoView
+            } else {
+                // Info card was opened at select-time; it and the name fade 2 s after arrival.
+                showArrivalName(for: arrived, dismissInfoAfter: 2)
+            }
+        } else if ufoViewing != viewer.ufoView {
+            ufoViewing = viewer.ufoView
         }
     }
 
@@ -792,15 +837,25 @@ final class AppModel: ObservableObject {
             ufoMode = false
             showSettings = true
             return
-        case "ufo":
-            // UFO mode on: Sun close enough for a siphon, cube and sphere, empty sky, bars on.
-            viewing = false
-            showInfo = false
+        case "ufo", "ufomars", "ufoearth", "ufosaturn", "ufophobos", "ufomoon",
+             "ufoumuamua", "ufoapollo", "ufosts75", "ufoiss", "ufotictac",
+             "ufophoenix", "ufowow", "ufotabby":
+            let map: [String: UFOSpot] = [
+                "ufo": .sunAnomalies, "ufomars": .cydonia, "ufoearth": .blackKnight,
+                "ufosaturn": .saturnObject, "ufophobos": .phobosMonolith, "ufomoon": .moonBase,
+                "ufoumuamua": .oumuamua, "ufoapollo": .apollo, "ufosts75": .sts75,
+                "ufoiss": .issLights, "ufotictac": .ticTac, "ufophoenix": .phoenix,
+                "ufowow": .wow, "ufotabby": .tabby
+            ]
+            let spot = map[name]!
+            viewing = name != "ufo"
+            showInfo = name == "ufo" ? false : false
             ufoMode = true
             setOrbitDisplay(.none)
-            viewer.lockToUFOSpot(.sunAnomalies)
-            focus = .sun
-            showArrivalName(text: UFOSpot.sunAnomalies.localizedName, hold: true)
+            viewer.lockToUFOSpot(spot)
+            focus = spot.focus
+            selectedUFO = .spot(spot)
+            showArrivalName(text: spot.localizedName, hold: true)
             setRate(1)
             return
         case "ufospots":
@@ -809,63 +864,29 @@ final class AppModel: ObservableObject {
             ufoMode = true
             showPicker = true
             return
-        case "ufomars":
-            viewing = true
-            showInfo = false
+        case "ufoinfo":
+            // Observed anomaly: close framing, info card (what / when / official), bars on.
+            viewing = false
+            showInfo = true
             ufoMode = true
             setOrbitDisplay(.none)
-            viewer.lockToUFOSpot(.cydonia)
-            focus = .mars
-            showArrivalName(text: UFOSpot.cydonia.localizedName, hold: true)
+            viewer.lockToUFOSpot(.ticTac)
+            focus = UFOSpot.ticTac.focus
+            selectedUFO = .spot(.ticTac)
+            showArrivalName(text: UFOSpot.ticTac.localizedName, hold: true)
             setRate(1)
             return
-        case "ufoearth":
-            viewing = true
-            showInfo = false
-            ufoMode = true
-            setOrbitDisplay(.none)
-            viewer.lockToUFOSpot(.blackKnight)
-            focus = .earth
-            showArrivalName(text: UFOSpot.blackKnight.localizedName, hold: true)
-            setRate(1)
-            return
-        case "ufosaturn":
-            viewing = true
-            showInfo = false
-            ufoMode = true
-            setOrbitDisplay(.none)
-            viewer.lockToUFOSpot(.saturnObject)
-            focus = .saturn
-            showArrivalName(text: UFOSpot.saturnObject.localizedName, hold: true)
-            setRate(1)
-            return
-        case "ufophobos":
-            viewing = true
-            showInfo = false
-            ufoMode = true
-            setOrbitDisplay(.none)
-            viewer.lockToUFOSpot(.phobosMonolith)
-            focus = .phobos
-            showArrivalName(text: UFOSpot.phobosMonolith.localizedName, hold: true)
-            setRate(1)
-            return
-        case "ufomoon":
-            viewing = true
-            showInfo = false
-            ufoMode = true
-            setOrbitDisplay(.none)
-            viewer.lockToUFOSpot(.moonBase)
-            focus = .moon
-            showArrivalName(text: UFOSpot.moonBase.localizedName, hold: true)
-            setRate(1)
-            return
-        case "ufoumuamua":
+        case "ufoview":
+            // First-person rider camera along a moving craft, with a clear exit control.
             viewing = true
             showInfo = false
             ufoMode = true
             setOrbitDisplay(.none)
             viewer.lockToUFOSpot(.oumuamua)
-            focus = .sun
+            focus = UFOSpot.oumuamua.focus
+            selectedUFO = .spot(.oumuamua)
+            viewer.beginUFOView()
+            ufoViewing = true
             showArrivalName(text: UFOSpot.oumuamua.localizedName, hold: true)
             setRate(1)
             return
