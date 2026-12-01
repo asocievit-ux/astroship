@@ -138,16 +138,16 @@ final class CameraContinuityTests: XCTestCase {
         let pose = ScenicFraming.helixOpeningPose(state: st)
         XCTAssertEqual(length(pose.lookAt - st[.sun]), 0, accuracy: 1)
         XCTAssertEqual(length(pose.position - st[.sun]), ScenicFraming.helixOpeningDistanceKm, accuracy: 1)
-        let (yaw, pitch) = ScenicFraming.helixOpeningAngles()
+        let v = normalize(GalacticMotion.velocityEcliptic)
+        let ahead = normalize(st[.sun] - pose.position)
+        // Behind the Sun, looking nearly along +v (2° tip). Not the 16° launch view.
+        XCTAssertGreaterThan(dot(ahead, v), cos(4 * .pi / 180))
+        XCTAssertEqual(ScenicFraming.helixOpeningPitch, 16 * .pi / 180, accuracy: 1e-9)
+        let (_, pitch) = ScenicFraming.helixOpeningAngles()
         XCTAssertEqual(pitch, ScenicFraming.helixOpeningPitch, accuracy: 1e-9)
         let dir = pose.position - st[.sun]
-        let dirScene = V3(dir.x, dir.z, -dir.y)  // ecliptic to scene
-        let gotYaw = atan2(dirScene.x, dirScene.z)
-        var dYaw = gotYaw - yaw
-        while dYaw > .pi { dYaw -= 2 * .pi }
-        while dYaw < -.pi { dYaw += 2 * .pi }
-        XCTAssertEqual(dYaw, 0, accuracy: 0.02)
+        let dirScene = V3(dir.x, dir.z, -dir.y)
         let gotPitch = asin(max(-1, min(1, dirScene.y / length(dir))))
-        XCTAssertEqual(gotPitch, pitch, accuracy: 0.02)
+        XCTAssertLessThan(abs(gotPitch), 8 * .pi / 180)
     }
 }

@@ -26,11 +26,13 @@ public enum ScenicFraming {
         .saturnTiltedMoon, .saturnBelowRings, .pluto, .sunComet, .titan, .greyMoon
     ]
 
-    /// Tour opening (and first-launch) camera: ~16 AU from the Sun, 16° above the ecliptic,
-    /// in the plane of the Sun's galactic velocity and behind it, looking along the motion
-    /// so helical trails stream radially from the Sun at centre, Milky Way behind.
+    /// First-launch galactic overview: ~16 AU from the Sun, 16° above the ecliptic,
+    /// behind the Sun along its galactic velocity. Unchanged for the launch view;
+    /// the tour helix opening uses `helixOpeningPose` (nearly face-on to the motion axis).
     public static let helixOpeningDistanceKm = 2.45e9
     public static let helixOpeningPitch = 16.0 * .pi / 180
+    /// A small tip off the motion axis so the coils read as 3-D rather than flat circles.
+    public static let helixOpeningAxisOffset = 2.0 * .pi / 180
 
     public static func helixOpeningAngles() -> (Double, Double) {
         let v = Frames.eclToScene * GalacticMotion.velocityEcliptic
@@ -38,12 +40,57 @@ public enum ScenicFraming {
         return (yaw, helixOpeningPitch)
     }
 
+    /// Tour helix opening: camera sits nearly on the Sun's galactic-velocity axis,
+    /// behind the Sun and looking along the motion so past trails flare outward
+    /// from a centred Sun toward the edges (tight coils near the Sun, long
+    /// streaks to the frame). The Milky Way band is rolled to a diagonal.
     public static func helixOpeningPose(state: EphemerisState) -> CameraPose {
         let sun = state[.sun]
-        let (yaw, pitch) = helixOpeningAngles()
-        let dirScene = V3(cos(pitch) * sin(yaw), sin(pitch), cos(pitch) * cos(yaw))
-        let dirEcl = V3(dirScene.x, -dirScene.z, dirScene.y)
-        return CameraPose(position: sun + dirEcl * helixOpeningDistanceKm, lookAt: sun, up: V3(0, 0, 1))
+        let v = GalacticMotion.velocityEcliptic
+        let axis = length(v) > 1e-8 ? normalize(v) : V3(0, 1, 0)
+        var tip = cross(axis, V3(0, 0, 1))
+        if length(tip) < 1e-6 { tip = cross(axis, V3(1, 0, 0)) }
+        tip = normalize(tip)
+        let face = normalize(axis * cos(helixOpeningAxisOffset) + tip * sin(helixOpeningAxisOffset))
+        let pose = CameraPose(
+            position: sun - face * helixOpeningDistanceKm,
+            lookAt: sun,
+            up: V3(0, 0, 1)
+        )
+        return rolledToGalacticDiagonal(pose)
+    }
+
+    /// Roll around the look axis so the galactic plane traces ~40° (rising to
+    /// the right) with the galactic centre on the right side of the frame.
+    public static func rolledToGalacticDiagonal(_ pose: CameraPose) -> CameraPose {
+        let f = pose.forward
+        let (right0, up0) = basis(forward: f, hintUp: pose.up)
+        let pole = Frames.galToEcl * V3(0, 0, 1)
+        let planeAng = atan2(dot(pole, up0), dot(pole, right0)) + .pi / 2
+        var want = rad(40)
+        var roll = want - planeAng
+        let gc = Frames.eqToEcl * Frames.equatorial(raDeg: 266.4051, decDeg: -28.9362)
+        func gcXY(_ roll: Double) -> (Double, Double) {
+            let c = cos(roll), s = sin(roll)
+            let right = right0 * c - up0 * s
+            let up = up0 * c + right0 * s
+            return (dot(gc, right), dot(gc, up))
+        }
+        var (gx, gy) = gcXY(roll)
+        if gx < 0 {
+            roll += .pi
+            (gx, gy) = gcXY(roll)
+        }
+        if gy > 0 {
+            // Keep the centre in the lower half; the band then falls to the right.
+            want = -rad(40)
+            roll = want - planeAng
+            (gx, gy) = gcXY(roll)
+            if gx < 0 { roll += .pi }
+        }
+        let c = cos(roll), s = sin(roll)
+        let up = normalize(up0 * c + right0 * s)
+        return CameraPose(position: pose.position, lookAt: pose.lookAt, up: up)
     }
 
     /// Cinematic tour shots whose look-at is a planet, moon, or dwarf (never the Sun or empty space).
