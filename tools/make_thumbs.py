@@ -68,5 +68,5 @@ for b in ["mercury", "venus", "mars", "jupiter", "uranus", "neptune", "ceres", "
     render(b, b + ".jpg", tilt=8 if b != "uranus" else 82)
 render("earth", "earth.jpg", clouds="earth_clouds.jpg", tilt=23, lon0=2.2)
 render("haumea", "haumea.jpg")
-render("saturn", "saturn.jpg", radius=0.41, tilt=14, ring=True)
+render("saturn", "saturn.jpg", radius=0.41, tilt=14, ring=True)  # globe 0.41 vs 0.92; BodyPicker scales so the globe matches and rings overflow
 print("ok")

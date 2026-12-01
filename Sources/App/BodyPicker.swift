@@ -53,13 +53,20 @@ struct BodyPicker: View {
                         dismiss()
                     } label: {
                         VStack(spacing: 5) {
+                            // Saturn's asset includes rings, so the globe is only 0.41 of the
+                            // square (other planets 0.92). Scale the thumb so the globe matches,
+                            // let the rings extend, and keep the row's layout height at `size`.
+                            let scale: CGFloat = id == .saturn ? (0.92 / 0.41) : 1
+                            let drawn = size * scale
                             BodyThumb(id: id)
-                                .frame(width: id == .saturn ? size * 1.5 : size, height: size)
-                                .overlay(alignment: .bottomTrailing) {
+                                .frame(width: drawn, height: drawn)
+                                .frame(width: drawn, height: size)
+                                .overlay {
                                     if id == model.focus {
                                         Image(systemName: "checkmark.circle.fill")
                                             .font(.system(size: 14)).foregroundStyle(Color.accentColor)
                                             .background(Circle().fill(Color.black))
+                                            .frame(width: size, height: size, alignment: .bottomTrailing)
                                     }
                                 }
                             Text(id.localizedName).font(.caption2).foregroundStyle(.primary)
@@ -70,7 +77,7 @@ struct BodyPicker: View {
                     .accessibilityLabel(id.localizedName)
                 }
             }
-            .padding(.vertical, 6)
+            .padding(.vertical, 10)
             .padding(.trailing, 16)
         }
         .listRowInsets(inset ? EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 0) : EdgeInsets())

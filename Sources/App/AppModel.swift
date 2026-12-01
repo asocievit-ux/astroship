@@ -857,7 +857,9 @@ final class AppModel: ObservableObject {
             focus = .jupiter
             return
         case "picker":
+            viewing = false
             showPicker = true
+            return
         case "fly":
             // Same call the body list makes: fly from the Sun to Jupiter after 2 s.
             viewer.focus = .sun; focus = .sun
