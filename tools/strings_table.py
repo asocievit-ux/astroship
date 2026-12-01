@@ -94,6 +94,7 @@ UI = {
  "language.system": ["System default", "システム設定", "跟随系统", "Predeterminado del sistema", "Padrão do sistema", "Langue du système", "Systemstandard", "Default ng system", "Как в системе", "Systemets språk", "ברירת המחדל של המערכת"],
  "vision.immersive": ["Immersive Solar System", "没入型の太陽系", "沉浸式太阳系", "Sistema solar inmersivo", "Sistema Solar imersivo", "Système solaire immersif", "Immersives Sonnensystem", "Immersive na Solar System", "Солнечная система вокруг вас", "Immersivt solsystem", "מערכת השמש סביבך"],
  "tour.start":   ["Tour", "ツアー", "巡游", "Recorrido", "Passeio", "Visite", "Rundflug", "Paglilibot", "Экскурсия", "Rundtur", "סיור"],
+ "tour.music":   ["Tour music", "ツアーの音楽", "巡游音乐", "Música del recorrido", "Música do passeio", "Musique de la visite", "Rundflug-Musik", "Musika ng paglilibot", "Музыка экскурсии", "Musik för rundturen", "מוזיקת הסיור"],
  "view.mode":    ["Viewing mode", "鑑賞モード", "观赏模式", "Modo contemplación", "Modo contemplação", "Mode contemplation", "Betrachtungsmodus", "Viewing mode", "Режим просмотра", "Visningsläge", "מצב צפייה"],
  "frame.sun":    ["Solar", "太陽中心", "太阳系", "Solar", "Solar", "Solaire", "Sonne", "Araw", "Солнце", "Sol", "שמש"],
  "frame.galaxy": ["Galaxy", "銀河を進む", "银河", "Galaxia", "Galáxia", "Galaxie", "Galaxis", "Galaxy", "Галактика", "Galax", "גלקסיה"],

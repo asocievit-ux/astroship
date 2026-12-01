@@ -138,6 +138,7 @@
 "time.play" = "Abspielen";
 "time.simulated" = "SIMULATION";
 "time.slower" = "Langsamer / rückwärts";
+"tour.music" = "Rundflug-Musik";
 "tour.start" = "Rundflug";
 "unit.au" = "%@ AE";
 "unit.days" = "%@ Tage";

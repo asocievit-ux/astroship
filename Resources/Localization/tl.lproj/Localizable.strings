@@ -138,6 +138,7 @@
 "time.play" = "I-play";
 "time.simulated" = "SIMULASYON";
 "time.slower" = "Mas mabagal / pabalik";
+"tour.music" = "Musika ng paglilibot";
 "tour.start" = "Paglilibot";
 "unit.au" = "%@ AU";
 "unit.days" = "%@ araw";

@@ -124,6 +124,10 @@ final class AmbientMusic: ObservableObject {
 
     /// Tapping a row: play that track now (re-including it if it was excluded); afterwards the shuffle
     /// continues (the repeat-one button is left as it is).
+    func play(id: String) {
+        if let t = tracks.first(where: { $0.id == id }) { play(t) }
+    }
+
     func play(_ t: BGMTrack) {
         if excluded.contains(t.id) { toggleIncluded(t) }
         if !Self.enabled { UserDefaults.standard.set(true, forKey: Self.enabledKey); objectWillChange.send() }
@@ -292,4 +296,15 @@ enum BGMCatalog {
         "bgm11": ("528 Hz Angelic Choir Meditation 2", "Megis-music"),
         "bgm12": ("963 Hz Énergie Arcturienne", "C-STyLe-Background"),
     ]
+}
+
+
+/// The track that starts when Tour mode begins (Settings; default bgm8).
+enum TourMusic {
+    static let key = "tour.musicTrack"
+    static let defaultId = "bgm8"
+    static var trackId: String {
+        get { UserDefaults.standard.string(forKey: key) ?? defaultId }
+        set { UserDefaults.standard.set(newValue, forKey: key) }
+    }
 }

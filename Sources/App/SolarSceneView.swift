@@ -56,7 +56,7 @@ struct SolarSceneView: UIViewRepresentable {
         @objc func pan(_ g: UIPanGestureRecognizer) {
             model.noteInteraction()
             if model.touring { model.endTour(); return }
-            model.releaseSleepFraming()
+            model.releaseLockedCamera()
             let t = g.translation(in: g.view)
             g.setTranslation(.zero, in: g.view)
             let s = model.viewer
@@ -67,7 +67,7 @@ struct SolarSceneView: UIViewRepresentable {
         @objc func pinch(_ g: UIPinchGestureRecognizer) {
             model.noteInteraction()
             if model.touring { model.endTour(); return }
-            model.releaseSleepFraming()
+            model.releaseLockedCamera()
             let s = model.viewer
             if g.state == .began { startDistance = s.distanceKm }
             guard g.scale > 0 else { return }

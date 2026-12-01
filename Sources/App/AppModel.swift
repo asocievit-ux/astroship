@@ -72,6 +72,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var touring = false
     lazy var tour = TourDirector(model: self)
     @Published var showMusic = false   // Settings > Music pushed (screenshot mode)
+    @Published var showTourMusic = false
     @Published var showInfo = true
     /// Viewing mode: every bar and card hidden, only the scene. Any tap brings the controls back.
     @Published var viewing = false
@@ -105,7 +106,7 @@ final class AppModel: ObservableObject {
         if let i = args.firstIndex(of: "-shot"), i + 1 < args.count {
             applyScreenshot(args[i + 1])
         } else {
-            applyOpeningView()
+            applyColdStart()
         }
     }
 
@@ -113,7 +114,7 @@ final class AppModel: ObservableObject {
     /// Galactic frame, camera ahead of the Sun looking back along its path so the planets' helical
     /// trails recede into the distance, and time running at one month per second.
     func applyOpeningView() {
-        viewer.sleepFraming = false
+        clearLockedCamera()
         mode = .galactic
         viewer.mode = .galactic
         if !options.trails { options.trails = true }   // the opening view is all about the trails
@@ -139,6 +140,52 @@ final class AppModel: ObservableObject {
         return (yaw, 16.0 * .pi / 180)
     }
 
+    /// First install: the galactic overview (month-per-second). Later launches: a random scenic
+    /// composition at real time (1×, LIVE, current date), never repeating the last one.
+    func applyColdStart() {
+        let d = UserDefaults.standard
+        let first = d.object(forKey: "launch.hasOpened") == nil
+        d.set(true, forKey: "launch.hasOpened")
+        if first {
+            applyOpeningView()
+        } else {
+            applyRandomLaunch()
+        }
+    }
+
+    func applyRandomLaunch() {
+        let d = UserDefaults.standard
+        let last = d.string(forKey: "launch.lastShot")
+        var pool = ScenicFraming.launchShots
+        if let last { pool.removeAll { $0.rawValue == last } }
+        if pool.isEmpty { pool = ScenicFraming.launchShots }
+        let shot = pool.randomElement()!
+        d.set(shot.rawValue, forKey: "launch.lastShot")
+        applyLaunchComposition(shot)
+    }
+
+    /// 2nd+ launch (and launch screenshots): the named composition, bars visible, time at 1× LIVE.
+    func applyLaunchComposition(_ shot: ScenicShot) {
+        clearLockedCamera()
+        mode = .heliocentric
+        if !options.belt { options.belt = true }
+        options.orbits = false
+        viewer.scenicShot = shot
+        viewer.focus = ScenicFraming.focus(of: shot)
+        focus = viewer.focus
+        goLive()
+        setRate(1)
+        showInfo = false
+        viewing = false
+    }
+
+    func clearLockedCamera() {
+        viewer.sleepFraming = false
+        viewer.scenicShot = nil
+        viewer.customPose = nil
+        viewer.fly = nil
+    }
+
     /// Sleep timer: stop / restart SceneKit rendering (the simulated clock keeps its own time).
     func setRendering(_ on: Bool) {
         guard let v = renderer.view else { return }
@@ -162,35 +209,51 @@ final class AppModel: ObservableObject {
     private var optionsBeforeTour: DisplayOptions?
 
     func startTour(at index: Int = 0) {
-        releaseSleepFraming()
+        clearLockedCamera()
         viewing = true           // hide every bar and card, like viewing mode
         showInfo = false
         touring = true
-        // A clean sky for the tour: no orbit lines / trails (restored afterwards).
         optionsBeforeTour = options
+        playTourMusic()
         tour.start(at: index)
         options.orbits = false
         options.trails = false
         options.belt = true
-        options.comets = true    // the tour visits the comets
+        options.comets = true
+    }
+
+    func playTourMusic() {
+        let id = TourMusic.trackId
+        let m = AmbientMusic.shared
+        if let t = m.tracks.first(where: { $0.id == id }) {
+            m.play(t)
+        } else if let t = m.tracks.first(where: { $0.id == TourMusic.defaultId }) {
+            m.play(t)
+        } else {
+            m.setEnabled(true)
+        }
     }
 
     /// A tap (or the sleep timer) ends the tour. Finished tours return to the opening view.
+    /// Time is already 1× LIVE during the tour; an early exit leaves it that way.
     func endTour(finished: Bool = false, restoreControls: Bool = true) {
         guard touring else { return }
+        if let pose = viewer.customPose {
+            seedOrbit(from: pose, focus: viewer.focus)
+        }
         tour.stop()
         touring = false
+        viewer.customPose = nil
         if let o = optionsBeforeTour { options = o; optionsBeforeTour = nil }
         if finished {
             applyOpeningView()
         } else {
-            setRate(3_600)
             viewing = !restoreControls
         }
     }
 
     func select(_ id: BodyID) {
-        releaseSleepFraming()
+        releaseLockedCamera()
         viewer.flyTo(id)
         focus = id
         showInfo = true
@@ -204,6 +267,7 @@ final class AppModel: ObservableObject {
     /// and show a short on-screen note.
     func startSleepMode(showMessage: Bool = true, holdMessage: Bool = false) {
         endTour(restoreControls: false)
+        clearLockedCamera()
         showSettings = false
         showMusic = false
         showPicker = false
@@ -240,6 +304,35 @@ final class AppModel: ObservableObject {
 
     /// Drop the locked Saturn pose, seeding the orbit camera so the view does not jump. The sleep
     /// timer and music keep running.
+    func releaseLockedCamera() {
+        if viewer.scenicShot != nil || viewer.customPose != nil {
+            if let shot = viewer.scenicShot {
+                let st = Ephemeris.state(jd: viewer.clock.jd)
+                let pose = viewer.customPose ?? ScenicFraming.pose(shot, state: st)
+                seedOrbit(from: pose, focus: ScenicFraming.focus(of: shot))
+            } else if let pose = viewer.customPose {
+                seedOrbit(from: pose, focus: focus)
+            }
+            viewer.scenicShot = nil
+            viewer.customPose = nil
+        }
+        releaseSleepFraming()
+    }
+
+    private func seedOrbit(from pose: CameraPose, focus: BodyID) {
+        let st = Ephemeris.state(jd: viewer.clock.jd)
+        let rel = Frames.eclToScene * (pose.position - st[focus])
+        let d = length(rel)
+        viewer.focus = focus
+        self.focus = focus
+        viewer.distanceKm = max(d, ViewerState.minDistance(focus))
+        if d > 1e-6 {
+            viewer.pitch = asin(max(-1, min(1, rel.y / d)))
+            viewer.yaw = atan2(rel.x, rel.z)
+        }
+        viewer.fly = nil
+    }
+
     func releaseSleepFraming() {
         guard viewer.sleepFraming else { return }
         let st = Ephemeris.state(jd: viewer.clock.jd)
@@ -416,14 +509,49 @@ final class AppModel: ObservableObject {
             SleepTimer.shared.minutes = 30
             showSettings = true
             return
+        case "touropen":
+            startTour(at: 0)
+            return
+        case "tourfly":
+            viewing = true
+            showInfo = false
+            touring = true
+            optionsBeforeTour = options
+            options.orbits = false
+            options.trails = false
+            options.belt = true
+            options.comets = true
+            playTourMusic()
+            tour.startHeldFly(from: 0, to: 1, progress: 0.45)
+            return
         case "tour0", "tourjupiter", "toursaturn", "tourbelt":
             let target: [String: TourStop] = ["tour0": .body(.sun), "tourjupiter": .body(.jupiter),
                                               "toursaturn": .body(.saturn), "tourbelt": .belt]
-            let i = TourStop.all.firstIndex(of: target[name]!) ?? 0
-            viewer.focus = TourStop.all[i].focus; focus = viewer.focus
-            viewer.distanceKm = TourStop.all[i].distanceKm
+            let i = TourLeg.all.firstIndex(of: .stop(target[name]!)) ?? ScenicFraming.tourOpening.count
             startTour(at: i)
             return
+        case "barlive":
+            applyLaunchComposition(.jupiter)
+            viewing = false
+            setRate(86_400)   // not LIVE, so the red LIVE button is visible
+            return
+        case "tourmusic":
+            applyLaunchComposition(.earthMars)
+            viewing = false
+            showSettings = true
+            showTourMusic = true
+            return
+        case "launch1": applyLaunchComposition(.saturnSunBand); return
+        case "launch2": applyLaunchComposition(.saturnMoonClose); return
+        case "launch3": applyLaunchComposition(.uranus); return
+        case "launch4": applyLaunchComposition(.jupiter); return
+        case "launch5": applyLaunchComposition(.earthMars); return
+        case "launch6": applyLaunchComposition(.saturnTiltedMoon); return
+        case "launch7": applyLaunchComposition(.saturnBelowRings); return
+        case "launch8": applyLaunchComposition(.pluto); return
+        case "launch9": applyLaunchComposition(.sunComet); return
+        case "launch10": applyLaunchComposition(.titan); return
+        case "launch11": applyLaunchComposition(.greyMoon); return
         case "comet", "cometgal":
             // Comet Encke at its next perihelion (searched day by day), paused, tail in view.
             var best = viewer.clock.jd, bestR = Double.infinity

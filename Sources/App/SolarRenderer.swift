@@ -462,17 +462,27 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         let sunRel = containers[BodyID.sun.rawValue].simdPosition
         sunLight.simdPosition = sunRel
 
-        // Camera: sleep mode has its own Saturn-looking-inward pose; otherwise orbit the focus.
+        // Camera: tour / launch / sleep may supply an explicit ecliptic pose; otherwise orbit the focus.
         let camPos: SIMD3<Float>
         let zNear: Double
-        if state.sleepFraming {
-            let pose = SleepFraming.pose(sun: st[.sun], saturn: st[.saturn])
+        let locked: CameraPose? = {
+            if let p = state.customPose { return p }
+            if state.sleepFraming {
+                let p = SleepFraming.pose(sun: st[.sun], saturn: st[.saturn])
+                return CameraPose(position: p.position, lookAt: p.lookAt)
+            }
+            if let shot = state.scenicShot { return ScenicFraming.pose(shot, state: st) }
+            return nil
+        }()
+        if let pose = locked {
             camPos = (pose.position - focusKm).sceneUnits
             let lookPos = (pose.lookAt - focusKm).sceneUnits
+            let upS = (Frames.eclToScene * pose.up)
+            let up = SIMD3<Float>(Float(upS.x), Float(upS.y), Float(upS.z))
             cameraNode.simdPosition = camPos
-            cameraNode.simdLook(at: lookPos, up: SIMD3<Float>(0, 1, 0), localFront: SIMD3<Float>(0, 0, -1))
-            let satPos = containers[BodyID.saturn.rawValue].simdPosition
-            zNear = max(Double(simd_length(satPos - camPos)) * 0.05, 1e-5)
+            cameraNode.simdLook(at: lookPos, up: up, localFront: SIMD3<Float>(0, 0, -1))
+            let z = Double(simd_length(lookPos - camPos))
+            zNear = max(z * 0.04, 1e-5)
         } else {
             let yaw = state.yaw, pitch = state.pitch
             let dUnits = dist / Self.unitKm

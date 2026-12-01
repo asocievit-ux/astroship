@@ -1,0 +1,75 @@
+import Foundation
+import simd
+
+/// Interpolation for a tour camera move: fast in the middle, the target is looked at early so
+/// it is visible from far away, and the last stretch decelerates smoothly (ease-out) so the
+/// body grows gradually instead of popping in.
+public enum TourFlight {
+    public static func duration(from: CameraPose, to: CameraPose) -> Double {
+        let gap = length(from.position - to.position)
+        return min(9.0, max(4.5, 5.0 + 1.15 * log10(max(gap, 1e4) / 1e5)))
+    }
+
+    public static func interpolate(from: CameraPose, to: CameraPose, t: Double) -> CameraPose {
+        let u = min(max(t, 0), 1)
+        let target = to.lookAt
+        let d0 = max(length(from.position - target), 1)
+        let d1 = max(length(to.position - target), 1)
+        let dist = mixDistance(from: d0, to: d1, u: u)
+        let dir0 = normalize(from.position - target)
+        let dir1 = normalize(to.position - target)
+        // Direction can settle a little earlier than the close approach.
+        let dir = slerpUnit(dir0, dir1, smooth(min(1, u / 0.70)))
+        var pos = target + dir * dist
+        let liftAmt = sin(.pi * u) * max(d1 * 0.6, 40_000)
+        let upHint = length(to.up) > 1e-8 ? normalize(to.up) : V3(0, 0, 1)
+        var lift = upHint - dir * dot(upHint, dir)
+        if length(lift) > 1e-8 { pos += normalize(lift) * liftAmt * 0.25 }
+        // Look at the destination early so the target is in frame for most of the trip.
+        let lookT = smooth(min(1, u / 0.18))
+        let look = mix(from.lookAt, to.lookAt, lookT)
+        let up = slerpUnit(from.up, to.up, smooth(u))
+        return CameraPose(position: pos, lookAt: look, up: up)
+    }
+
+    /// Distance to the target: cruise quickly down to a range where the body is clearly visible,
+    /// then ease-out the final approach. If we are already closer than the destination (a pull-back)
+    /// we just ease-in-out.
+    public static func mixDistance(from d0: Double, to d1: Double, u: Double) -> Double {
+        let u = min(max(u, 0), 1)
+        if d0 <= d1 * 1.15 {
+            return mix(d0, d1, smooth(u))
+        }
+        // Start the slow approach once the body is a clear disc (~12× the arrival distance, or 0.4M km).
+        let approach = max(d1 * 12, d1 + 400_000)
+        let split = 0.58
+        if u < split {
+            let v = smooth(u / split)
+            return mix(d0, max(approach, d1), v)
+        }
+        let v = (u - split) / (1 - split)
+        let e = 1 - pow(1 - v, 2.4)   // strong ease-out
+        return mix(max(approach, d1), d1, e)
+    }
+
+    public static func mix(_ a: V3, _ b: V3, _ t: Double) -> V3 { a + (b - a) * t }
+    public static func mix(_ a: Double, _ b: Double, _ t: Double) -> Double { a + (b - a) * t }
+    public static func smooth(_ x: Double) -> Double {
+        let c = min(max(x, 0), 1)
+        return c * c * (3 - 2 * c)
+    }
+
+    public static func slerpUnit(_ a: V3, _ b: V3, _ t: Double) -> V3 {
+        var aa = a, bb = b
+        let la = length(aa), lb = length(bb)
+        if la < 1e-8 { return lb < 1e-8 ? V3(0, 0, 1) : bb / lb }
+        if lb < 1e-8 { return aa / la }
+        aa /= la; bb /= lb
+        var d = dot(aa, bb)
+        if d < 0 { bb = -bb; d = -d }
+        if d > 0.9995 { return normalize(aa + (bb - aa) * t) }
+        let th = acos(min(1, d))
+        let s = sin(th)
+        return (aa * sin((1 - t) * th) + bb * sin(t * th)) / s
+    }
+}

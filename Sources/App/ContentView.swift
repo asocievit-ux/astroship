@@ -263,8 +263,7 @@ struct TimeBar: View {
     var body: some View {
         HStack(spacing: 6) {
             Button { model.showPicker = true } label: {
-                Image(systemName: "list.bullet.circle.fill")
-                    .font(.system(size: 20, weight: .semibold))
+                SaturnGlyph()
                     .frame(width: 44, height: 40)
                     .contentShape(Rectangle())
             }
@@ -286,12 +285,19 @@ struct TimeBar: View {
                     .padding(.trailing, model.isLive ? 10 : 0)
                 if !model.isLive {
                     Button { model.goLive() } label: {
-                        Image(systemName: "clock.arrow.circlepath").font(.system(size: 15, weight: .bold))
-                            .frame(width: 40, height: 30)
-                            .background(Color.accentColor, in: Capsule())
+                        HStack(spacing: 4) {
+                            Circle().fill(Color.red).frame(width: 7, height: 7)
+                            Text(L("time.live"))
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(Color.red)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
+                        .padding(.horizontal, 8)
+                        .frame(height: 28)
+                        .background(Color.white.opacity(0.14), in: Capsule())
                     }
                     .accessibilityLabel(L("time.now"))
-                    .foregroundStyle(.white)
                     .padding(.trailing, 6)
                     .layoutPriority(1)
                 }
