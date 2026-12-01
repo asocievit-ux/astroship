@@ -207,13 +207,15 @@ public enum ScenicFraming {
     /// and the dayside sits on the right.
     public static func pickerPlanetPose(focus: V3, sun: V3, distanceKm: Double) -> CameraPose {
         let toSun = length(sun - focus) > 1 ? normalize(sun - focus) : V3(1, 0, 0)
-        var up = V3(0, 0, 1)
-        if abs(dot(up, toSun)) > 0.95 { up = V3(1, 0, 0) }
-        var face = cross(toSun, up)
+        var hint = V3(0, 0, 1)
+        if abs(dot(hint, toSun)) > 0.95 { hint = V3(1, 0, 0) }
+        var face = cross(toSun, hint)
         if length(face) < 1e-8 { face = V3(1, 0, 0) }
         face = normalize(face)
-        var camUp = up - face * dot(up, face)
-        if length(camUp) < 1e-8 { camUp = up }
+        // Up is the hint projected perpendicular to the Sun, so the terminator is vertical
+        // even when the body sits well off the ecliptic (Haumea, Makemake).
+        var camUp = cross(face, toSun)
+        if length(camUp) < 1e-8 { camUp = hint }
         camUp = normalize(camUp)
         return CameraPose(position: focus + face * distanceKm, lookAt: focus, up: camUp)
     }
