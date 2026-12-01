@@ -497,6 +497,8 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
                 }
                 return pose
             }
+            // Continue the arrival pose, locked to the moving body — do not snap to the orbit camera.
+            if let pose = state.followPose() { return pose }
             if let p = state.customPose { return p }
             if state.sleepFraming {
                 let p = SleepFraming.pose(sun: st[.sun], saturn: st[.saturn])

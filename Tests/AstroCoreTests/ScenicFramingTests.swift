@@ -215,4 +215,61 @@ final class ScenicFramingTests: XCTestCase {
         XCTAssertGreaterThan(dot(ahead, toBody), 0.98, "approach should stay locked on the moving body")
     }
 
+
+    func testApproachIsContinuousThroughTheLastFrame() {
+        let from = CameraPose(position: V3(1e8, 4e7, 0), lookAt: V3(0, 1e7, 0), up: V3(0, 0, 1))
+        let target = V3(0, 0, 0)
+        let dir = normalize(from.position - target)
+        let to = CameraPose(position: target + dir * 20_000, lookAt: target, up: V3(0, 0, 1))
+        let n = 120
+        var prev = TourFlight.approach(from: from, to: to, t: 0)
+        var maxStep = 0.0
+        for i in 1...n {
+            let u = Double(i) / Double(n)
+            let pose = TourFlight.approach(from: from, to: to, t: u)
+            let step = length(pose.position - prev.position)
+            maxStep = max(maxStep, step)
+            // No teleport: each 1/120 of the flight should move much less than the full span.
+            XCTAssertLessThan(step, length(to.position - from.position) * 0.08,
+                              "jump of \(step) km at t=\(u)")
+            prev = pose
+        }
+        let end = TourFlight.approach(from: from, to: to, t: 1)
+        XCTAssertEqual(length(end.position - to.position), 0, accuracy: 1e-6)
+        XCTAssertGreaterThan(maxStep, 0)
+    }
+
+    func testPickerMoonArrivalShowsTheParent() {
+        let st = Ephemeris.state(jd: 2_461_000)
+        let cam = st[.sun] + V3(0, 0, 5e8)
+        let halfFov = ScenicFraming.fovY / 2
+        for id in Catalog.tourBodyIDs where Catalog.body(id).kind == .moon {
+            guard let parent = Catalog.body(id).parent else { continue }
+            let d = max(Catalog.body(id).radiusKm * 8, 200)
+            let pose = ScenicFraming.pickerArrivalPose(id: id, state: st, distanceKm: d,
+                                                       fromCamera: cam, fromUp: V3(0, 0, 1))
+            let tour = ScenicFraming.tourStopPose(id: id, state: st, distanceKm: d)
+            XCTAssertEqual(length(pose.position - tour.position), 0, accuracy: 1)
+            let look = normalize(pose.lookAt - pose.position)
+            let moon = st[id], par = st[parent]
+            XCTAssertGreaterThan(dot(look, normalize(moon - pose.position)), 0.995)
+            let parentAng = acos(min(1, max(-1, dot(look, normalize(par - pose.position)))))
+            XCTAssertLessThan(parentAng, halfFov + 2 * .pi / 180, "\(id) parent not in frame")
+        }
+    }
+
+    func testLaunchMoonShotsShowTheParent() {
+        let st = Ephemeris.state(jd: 2_461_000)
+        let halfFov = ScenicFraming.fovY / 2
+        for shot in [ScenicShot.titan, .greyMoon] {
+            let pose = ScenicFraming.pose(shot, state: st)
+            let moon = ScenicFraming.focus(of: shot)
+            let parent = Catalog.body(moon).parent!
+            let look = normalize(pose.lookAt - pose.position)
+            XCTAssertGreaterThan(dot(look, normalize(st[moon] - pose.position)), 0.995)
+            let parentAng = acos(min(1, max(-1, dot(look, normalize(st[parent] - pose.position)))))
+            XCTAssertLessThan(parentAng, halfFov + 2 * .pi / 180, "\(shot) parent not in frame")
+        }
+    }
+
 }

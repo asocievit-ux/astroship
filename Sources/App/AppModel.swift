@@ -215,6 +215,7 @@ final class AppModel: ObservableObject {
         viewer.customPose = nil
         viewer.fly = nil
         viewer.approachFly = nil
+        viewer.clearFollowLock()
     }
 
     /// Sleep timer: stop / restart SceneKit rendering (the simulated clock keeps its own time).
@@ -359,6 +360,8 @@ final class AppModel: ObservableObject {
     func releaseLockedCamera() {
         if let (pose, id) = viewer.cancelApproach() {
             seedOrbit(from: pose, focus: id)
+        } else if let pose = viewer.followPose() {
+            seedOrbit(from: pose, focus: viewer.focus)
         }
         if viewer.scenicShot != nil || viewer.customPose != nil {
             if let shot = viewer.scenicShot {
@@ -391,6 +394,7 @@ final class AppModel: ObservableObject {
         }
         viewer.fly = nil
         viewer.approachFly = nil
+        viewer.clearFollowLock()
     }
 
     func releaseSleepFraming() {
@@ -408,6 +412,7 @@ final class AppModel: ObservableObject {
         }
         viewer.fly = nil
         viewer.approachFly = nil
+        viewer.clearFollowLock()
         viewer.sleepFraming = false
     }
 
@@ -646,6 +651,27 @@ final class AppModel: ObservableObject {
             startTour(course: [.stop(.body(.io))])
             viewing = true
             showArrivalName(for: .io, hold: true)
+            return
+        case "pickmoon":
+            // Picker arrival at Io, Jupiter visible behind, name held, bars on.
+            viewing = false
+            showInfo = false
+            mode = .heliocentric
+            options.orbits = false
+            options.trails = false
+            let st = Ephemeris.state(jd: viewer.clock.jd)
+            let d = ViewerState.arrivalDistance(.io, viewSize: viewer.viewSize)
+            let pose = ScenicFraming.tourStopPose(id: .io, state: st, distanceKm: d)
+            seedOrbit(from: pose, focus: .io)
+            setRate(1)
+            showArrivalName(for: .io, hold: true)
+            return
+        case "launchmoon":
+            // 2nd+ launch of a featured moon (Titan) with Saturn behind, name held, chrome hidden.
+            applyLaunchComposition(.titan)
+            showArrivalName(for: .titan, hold: true, visibleFor: 5)
+            viewing = true
+            showInfo = false
             return
         case "pickname":
             // Arrived picker framing of Saturn with the soft name held visible (bars on).

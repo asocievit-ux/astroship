@@ -13,8 +13,8 @@ public enum ScenicShot: String, CaseIterable, Sendable {
     case saturnBelowRings    // 7: slightly below the ring plane, large ring ellipse, dim globe
     case pluto               // 8: Pluto centred, MW lower-left
     case sunComet            // 9: Sun glow centre, comet with ion tail upper-left, belt diagonal
-    case titan               // 10: Titan centred, terminator on the left, MW lower half
-    case greyMoon            // 11: Rhea filling ~95% width, half-lit
+    case titan               // 10: Titan centred, Saturn visible behind, reasonably lit
+    case greyMoon            // 11: Rhea centred, Saturn visible behind, reasonably lit
     case saturnMoonWide      // tour: pull back — Saturn on the right, moon to its left, Sun behind
     case sunStreak           // tour: Sun as a point, ecliptic/belt edge-on as a thin diagonal streak
 }
@@ -57,8 +57,8 @@ public enum ScenicFraming {
         case .saturnBelowRings:  return saturnBelowRings(state)
         case .pluto:             return portrait(state, body: .pluto, fill: 0.48, terminator: .right, milkyWay: .lowerLeft)
         case .sunComet:          return sunComet(state)
-        case .titan:             return portrait(state, body: .titan, fill: 0.62, terminator: .left, milkyWay: .lower)
-        case .greyMoon:          return portrait(state, body: .rhea, fill: 0.95, terminator: .right)
+        case .titan:             return moonLaunchPose(state, id: .titan)
+        case .greyMoon:          return moonLaunchPose(state, id: .rhea)
         case .sunStreak:         return sunStreak(state, drift: k)
         }
     }
@@ -181,6 +181,29 @@ public enum ScenicFraming {
         if abs(dot(camUp, face)) > 0.95 { camUp = right }
         camUp = normalize(camUp - face * dot(camUp, face))
         return CameraPose(position: m + face * distanceKm, lookAt: m, up: camUp)
+    }
+
+    /// Picker arrival: moons use the same parent-in-background framing as a tour stop;
+    /// other bodies sit on the straight line from the current camera through the target.
+    public static func pickerArrivalPose(id: BodyID, state: EphemerisState, distanceKm: Double,
+                                        fromCamera: V3, fromUp: V3) -> CameraPose {
+        let body = Catalog.body(id)
+        if body.kind == .moon, let parent = body.parent, parent != .sun {
+            return tourStopPose(id: id, state: state, distanceKm: distanceKm)
+        }
+        let p = state[id]
+        var dir = fromCamera - p
+        if length(dir) < 1 { dir = V3(1, 0, 0) }
+        dir = normalize(dir)
+        let up = length(fromUp) > 1e-8 ? fromUp : V3(0, 0, 1)
+        return CameraPose(position: p + dir * distanceKm, lookAt: p, up: up)
+    }
+
+    /// 2nd+ launch composition for a featured moon: globe ~40% of width, parent in the background.
+    static func moonLaunchPose(_ state: EphemerisState, id: BodyID) -> CameraPose {
+        let r = Catalog.body(id).radiusKm
+        let d = distanceForWidthFill(radiusKm: r, fill: 0.40)
+        return tourStopPose(id: id, state: state, distanceKm: d)
     }
 
     /// Sunward three-quarter view used as the destination of a body-picker flight.

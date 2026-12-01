@@ -63,6 +63,12 @@ final class ViewerState: @unchecked Sendable {
     private var _fly: FlyTransition?
     private var _approachFly: ApproachFly?
     private var _pendingArrival: BodyID?
+    /// Body-relative lock used after a picker flight so the last interpolated pose
+    /// continues without a snap onto the yaw/pitch orbit camera.
+    private var _followId: BodyID?
+    private var _followDir = V3(1, 0, 0)
+    private var _followDistance = 0.0
+    private var _followUp = V3(0, 0, 1)
     private var _mode: FrameMode = .heliocentric
     private var _options = DisplayOptions()
     private var _markers: [ScreenMarker] = []
@@ -148,26 +154,26 @@ final class ViewerState: @unchecked Sendable {
                 return
             }
             let d1 = Self.arrivalDistance(id, viewSize: _viewSize)
-            // Aim at where the body will be when the flight ends, then park on the
-            // straight line from the current camera through that point (wide framing).
-            func arrival(at body: V3, from camera: V3) -> CameraPose {
-                var dir = camera - body
-                if length(dir) < 1 { dir = -fromPose.forward }
-                if length(dir) < 1 { dir = V3(1, 0, 0) }
-                dir = normalize(dir)
-                let up = length(fromPose.up) > 1e-8 ? fromPose.up : V3(0, 0, 1)
-                return CameraPose(position: body + dir * d1, lookAt: body, up: up)
+            // Moons arrive with the parent in the background (same framing as a tour stop).
+            // Other bodies: park on the straight line from the current camera through the
+            // predicted arrival position (wide framing, no arc).
+            func arrival(at jd: Double) -> CameraPose {
+                let st1 = Ephemeris.state(jd: jd)
+                return ScenicFraming.pickerArrivalPose(id: id, state: st1, distanceKm: d1,
+                                                       fromCamera: fromPose.position, fromUp: fromPose.up)
             }
-            var toPose = arrival(at: st[id], from: fromPose.position)
+            var toPose = arrival(at: clock.jd)
             var duration = TourFlight.duration(from: fromPose, to: toPose)
             let jd1 = clock.jd + duration * clock.rate / 86_400
-            let body1 = Ephemeris.position(id, jd: jd1)
-            toPose = arrival(at: body1, from: fromPose.position)
+            toPose = arrival(at: jd1)
             duration = TourFlight.duration(from: fromPose, to: toPose)
+            let body1 = Ephemeris.position(id, jd: jd1)
             var dir = toPose.position - body1
             if length(dir) < 1 { dir = V3(1, 0, 0) }
+            _followId = nil
             _approachFly = ApproachFly(from: fromPose, toId: id, arrivalDir: normalize(dir),
-                                       arrivalDistance: d1, arrivalUp: toPose.up,
+                                       arrivalDistance: length(dir) > 1 ? length(toPose.position - body1) : d1,
+                                       arrivalUp: toPose.up,
                                        start: CACurrentMediaTime(), duration: duration, hold: hold)
             _focus = id
             _fly = nil
@@ -196,6 +202,14 @@ final class ViewerState: @unchecked Sendable {
     func finishApproach(_ pose: CameraPose, at st: EphemerisState) {
         locked {
             let id = _approachFly?.toId ?? _focus
+            let body = st[id]
+            var dir = pose.position - body
+            if length(dir) < 1, let fly = _approachFly { dir = fly.arrivalDir * fly.arrivalDistance }
+            if length(dir) < 1 { dir = V3(1, 0, 0) }
+            _followId = id
+            _followDir = normalize(dir)
+            _followDistance = length(dir)
+            _followUp = length(pose.up) > 1e-8 ? pose.up : (_approachFly?.arrivalUp ?? V3(0, 0, 1))
             seedOrbitLocked(from: pose, focus: id, state: st)
             _approachFly = nil
             _fly = nil
@@ -203,6 +217,19 @@ final class ViewerState: @unchecked Sendable {
             _scenicShot = nil
             _pendingArrival = id
         }
+    }
+
+    /// Body-relative pose after a picker arrival; nil if the user has taken over the orbit camera.
+    func followPose() -> CameraPose? {
+        locked {
+            guard let id = _followId, _followDistance > 0 else { return nil }
+            let body = Ephemeris.position(id, jd: clock.jd)
+            return CameraPose(position: body + _followDir * _followDistance, lookAt: body, up: _followUp)
+        }
+    }
+
+    func clearFollowLock() {
+        locked { _followId = nil }
     }
 
     func takePendingArrival() -> BodyID? {
