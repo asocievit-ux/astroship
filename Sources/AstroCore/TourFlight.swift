@@ -71,8 +71,10 @@ public enum TourFlight {
         if d0 <= d1 * 1.15 {
             return mix(d0, d1, smooth(u))
         }
-        // Start the slow approach once the body is a clear disc (~12× the arrival distance, or 0.4M km).
-        let approach = max(d1 * 12, d1 + 400_000)
+        // Start the slow approach once the body is a clear disc (~12× the arrival
+        // distance, or 0.4M km). Never recede: a short hop (Phobos→Deimos) must not
+        // pull the camera out to 400,000 km, which looked like a teleport.
+        let approach = min(d0, max(d1 * 12, min(d1 + 400_000, d0)))
         let split = 0.58
         if u < split {
             let v = smooth(u / split)
