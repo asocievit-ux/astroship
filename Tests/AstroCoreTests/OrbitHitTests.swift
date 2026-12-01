@@ -30,10 +30,12 @@ final class OrbitHitTests: XCTestCase {
     }
 
     func testClosedPolylineHitsTheClosingEdge() {
-        let square: [SIMD2<Double>] = [SIMD2(0, 0), SIMD2(40, 0), SIMD2(40, 40), SIMD2(0, 40)]
-        let hitOpen = OrbitHit.nearest(tap: SIMD2(-5, 20), polylines: [.mars: square], slop: 28, closed: false)
+        // Side 120 so the tap at mid-left is 5 pt from the closing edge but ~60 pt
+        // from the open polyline's corners (outside 28 pt slop).
+        let square: [SIMD2<Double>] = [SIMD2(0, 0), SIMD2(120, 0), SIMD2(120, 120), SIMD2(0, 120)]
+        let hitOpen = OrbitHit.nearest(tap: SIMD2(-5, 60), polylines: [.mars: square], slop: 28, closed: false)
         XCTAssertNil(hitOpen)
-        let hitClosed = OrbitHit.nearest(tap: SIMD2(-5, 20), polylines: [.mars: square], slop: 28, closed: true)
+        let hitClosed = OrbitHit.nearest(tap: SIMD2(-5, 60), polylines: [.mars: square], slop: 28, closed: true)
         XCTAssertEqual(hitClosed, .mars)
     }
 
