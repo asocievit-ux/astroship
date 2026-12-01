@@ -138,6 +138,8 @@
 "time.simulated" = "SIMULATION";
 "time.slower" = "Plus lent / arrière";
 "tour.music" = "Musique de la visite";
+"tour.music.keep" = "Conserver l’actuelle";
+"tour.music.keep.hint" = "Ne change pas la musique au démarrage de la visite";
 "tour.start" = "Visite";
 "unit.au" = "%@ UA";
 "unit.days" = "%@ jours";

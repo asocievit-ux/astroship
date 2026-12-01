@@ -264,14 +264,11 @@ final class AppModel: ObservableObject {
     }
 
     func playTourMusic() {
-        let id = TourMusic.trackId
-        let m = AmbientMusic.shared
-        if let t = m.tracks.first(where: { $0.id == id }) {
-            m.play(t)
-        } else if let t = m.tracks.first(where: { $0.id == TourMusic.defaultId }) {
-            m.play(t)
-        } else {
-            m.setEnabled(true)
+        // Default is "keep current": do not interrupt whatever is already playing.
+        // Only switch if the user explicitly picked a track in Settings.
+        guard !TourMusic.keepsCurrent else { return }
+        if let t = AmbientMusic.shared.tracks.first(where: { $0.id == TourMusic.trackId }) {
+            AmbientMusic.shared.play(t)
         }
     }
 

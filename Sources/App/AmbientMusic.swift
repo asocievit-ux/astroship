@@ -299,12 +299,16 @@ enum BGMCatalog {
 }
 
 
-/// The track that starts when Tour mode begins (Settings; default bgm6, Angels Lullaby 528 Hz).
+/// The track that starts when Tour mode begins. Default is "keep current" (do not change
+/// whatever is already playing). An explicit saved track is honoured.
 enum TourMusic {
     static let key = "tour.musicTrack"
-    static let defaultId = "bgm6"
+    /// Sentinel: leave the current music playing, uninterrupted, when the tour starts.
+    static let keepCurrentId = "current"
+    static let defaultId = keepCurrentId
     static var trackId: String {
         get { UserDefaults.standard.string(forKey: key) ?? defaultId }
         set { UserDefaults.standard.set(newValue, forKey: key) }
     }
+    static var keepsCurrent: Bool { trackId == keepCurrentId || trackId.isEmpty }
 }

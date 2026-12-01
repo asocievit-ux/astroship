@@ -138,6 +138,8 @@
 "time.simulated" = "הדמיה";
 "time.slower" = "לאט יותר / אחורה";
 "tour.music" = "מוזיקת הסיור";
+"tour.music.keep" = "להשאיר את הנוכחית";
+"tour.music.keep.hint" = "המוזיקה לא תשתנה כשהסיור מתחיל";
 "tour.start" = "סיור";
 "unit.au" = "%@ יח״א";
 "unit.days" = "%@ ימים";

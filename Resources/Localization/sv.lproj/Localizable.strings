@@ -138,6 +138,8 @@
 "time.simulated" = "SIMULERING";
 "time.slower" = "Långsammare / bakåt";
 "tour.music" = "Musik för rundturen";
+"tour.music.keep" = "Behåll aktuell";
+"tour.music.keep.hint" = "Musiken ändras inte när rundturen startar";
 "tour.start" = "Rundtur";
 "unit.au" = "%@ AE";
 "unit.days" = "%@ dagar";

@@ -11,6 +11,7 @@ struct SettingsView: View {
     @EnvironmentObject var lang: AppLanguage
 
     private var tourTrackTitle: String {
+        if TourMusic.keepsCurrent { return L("tour.music.keep") }
         let id = TourMusic.trackId
         return AmbientMusic.shared.tracks.first(where: { $0.id == id })?.title
             ?? BGMCatalog.info[id]?.title
@@ -283,13 +284,32 @@ struct MusicView: View {
 }
 
 
-/// Settings > Tour music: pick the track that starts when the tour begins (default bgm6).
+/// Settings > Tour music: first option keeps the current music (the default). A specific
+/// track is started only when the user picks one explicitly.
 struct TourMusicView: View {
     @ObservedObject private var music = AmbientMusic.shared
     @State private var selected = TourMusic.trackId
 
     var body: some View {
         List {
+            Button {
+                selected = TourMusic.keepCurrentId
+                TourMusic.trackId = TourMusic.keepCurrentId
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: selected == TourMusic.keepCurrentId ? "checkmark.circle.fill" : "circle")
+                        .font(.body.weight(.light))
+                        .foregroundStyle(selected == TourMusic.keepCurrentId ? Color.accentColor : Color.secondary)
+                        .frame(width: 22)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L("tour.music.keep")).foregroundStyle(.primary)
+                        Text(L("tour.music.keep.hint")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
             ForEach(music.tracks) { t in
                 Button {
                     selected = t.id
