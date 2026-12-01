@@ -143,11 +143,8 @@ struct CreditsView: View {
                 Moon: ELP-2000/82 main terms (J. Meeus, Astronomical Algorithms).
                 Moons, dwarf planets and comets: JPL Solar System Dynamics (Horizons, SBDB, satellite mean elements).
                 Galaxy map: procedural illustration.
-                UFO-mode visuals are procedural reconstructions inspired by public-domain NASA
-                photographs (used as visual references, not bundled pixels): Viking 1 1976
-                frame 035A72 (Cydonia / Face on Mars, derived height map); SDO AIA 171 (solar limb / siphon look);
-                SOHO LASCO and STEREO (near-Sun objects); STS-88 / ISS imagery (Black Knight
-                foil, Earth-orbit lights); Cassini (Saturn rings). See docs/licenses.md.
+                UFO mode (optional, off by default) draws small classic flying saucers
+                that slowly drift and bob around the planet you are viewing. See docs/licenses.md.
                 """)
                 .font(.footnote.monospaced())
                 .environment(\.layoutDirection, .leftToRight)

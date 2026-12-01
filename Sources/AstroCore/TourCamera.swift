@@ -63,9 +63,11 @@ public enum TourCamera {
     /// `to`. `t = 0` is identically `from`; `t = 1` is identically the live
     /// destination, so there is no jump at either end when the destination is
     /// re-anchored to the moving body each frame.
-    public static func flyPose(from: CameraPose, to: TourStopKind, state: EphemerisState, t: Double) -> CameraPose {
+    public static func flyPose(from: CameraPose, to: TourStopKind, state: EphemerisState, t: Double,
+                               duration: Double? = nil) -> CameraPose {
         let dest = settledPose(to, state: state, elapsed: 0)
-        return TourFlight.interpolate(from: from, to: dest, t: t)
+        let T = duration ?? TourFlight.duration(from: from, to: dest)
+        return TourFlight.interpolate(from: from, to: dest, t: t, duration: T)
     }
 
     public static func orbit(_ pose: CameraPose, around focus: V3, angle: Double, dolly: Double, axis: V3) -> CameraPose {

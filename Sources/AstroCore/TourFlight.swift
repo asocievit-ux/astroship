@@ -1,14 +1,52 @@
 import Foundation
 import simd
 
-/// Interpolation for a tour camera move. Departures and arrivals both ease slowly
-/// (smoothstep / smootherstep, zero slope at both ends) so there is no abrupt speed
-/// change leaving a body or settling on the next one. The target is looked at early
-/// enough to stay in frame, without a sudden whip-pan.
+/// Interpolation for a tour camera move.
+///
+/// Departure: the first 2 seconds are a gentle ease-in (zero speed at t = 0,
+/// accelerating smoothly). Mid-flight is a constant-speed straight line to the
+/// next body. Arrival: the last 2 seconds ease out to rest. Position, look-at
+/// and up all share this profile so orientation cannot jerk or whip-pan.
 public enum TourFlight {
+    /// Ease-in / ease-out length in seconds on a tour fly.
+    public static let easeSeconds = 2.0
+
     public static func duration(from: CameraPose, to: CameraPose) -> Double {
         let gap = length(from.position - to.position)
-        return min(9.0, max(4.5, 5.0 + 1.15 * log10(max(gap, 1e4) / 1e5)))
+        // 2 s ease-in + cruise + 2 s ease-out. Cruise grows slowly with distance.
+        let cruise = min(5.0, max(1.5, 1.5 + 1.15 * log10(max(gap, 1e4) / 1e5)))
+        return 2 * easeSeconds + cruise
+    }
+
+    /// Path parameter in [0, 1] for progress `t` (0...1) of a flight lasting `duration` seconds.
+    /// Smoothstep speed ramps give a zero first derivative at both ends and a continuous
+    /// (C1) match to the constant cruise speed.
+    public static func pathU(_ t: Double, duration: Double) -> Double {
+        let u = min(max(t, 0), 1)
+        if u <= 0 { return 0 }
+        if u >= 1 { return 1 }
+        let T = max(duration, 1e-6)
+        let te = min(easeSeconds, T * 0.5)
+        let tl = te
+        let tc = max(0, T - te - tl)
+        // ∫ease-in = vc * te / 2, cruise = vc * tc, ∫ease-out = vc * tl / 2
+        let denom = te * 0.5 + tc + tl * 0.5
+        let vc = 1 / max(denom, 1e-6)
+        let time = u * T
+        if time < te {
+            let tau = time / te
+            // ∫ smoothstep = tau^3 - 0.5 tau^4
+            return vc * te * (tau * tau * tau - 0.5 * tau * tau * tau * tau)
+        }
+        let sIn = vc * te * 0.5
+        if time <= te + tc {
+            return sIn + vc * (time - te)
+        }
+        let sCruise = vc * tc
+        let tauOut = (time - (te + tc)) / max(tl, 1e-6)
+        // ∫ (1 - smoothstep) = tau - tau^3 + 0.5 tau^4
+        let ds = vc * tl * (tauOut - tauOut * tauOut * tauOut + 0.5 * tauOut * tauOut * tauOut * tauOut)
+        return min(1, sIn + sCruise + ds)
     }
 
     /// Picker approach: a straight line from the current camera to the arrival pose (no arcs),
@@ -34,34 +72,18 @@ public enum TourFlight {
         return CameraPose(position: pos, lookAt: look, up: up)
     }
 
-    public static func interpolate(from: CameraPose, to: CameraPose, t: Double) -> CameraPose {
+    public static func interpolate(from: CameraPose, to: CameraPose, t: Double,
+                                   duration: Double? = nil) -> CameraPose {
         let u = min(max(t, 0), 1)
         // Exact endpoints: a tour fly must start on the current pose and finish on
         // the live destination with no last-frame mix or snap.
         if u <= 0 { return from }
         if u >= 1 { return to }
-        let target = to.lookAt
-        let d0 = max(length(from.position - target), 1)
-        let d1 = max(length(to.position - target), 1)
-        let dist = mixDistance(from: d0, to: d1, u: u)
-        let dir0 = normalize(from.position - target)
-        let dir1 = normalize(to.position - target)
-        // Direction can settle a little earlier than the close approach.
-        let dir = slerpUnit(dir0, dir1, smoother(min(1, u / 0.85)))
-        var pos = target + dir * dist
-        // Lift scales with the trip (a fixed 40,000 km hop would teleport Phobos→Deimos)
-        // and eases with zero slope at both ends so the flight inherits the stop's motion.
-        let gap = max(length(to.position - from.position), 1)
-        let liftMax = min(max(d1 * 0.6, min(40_000, gap * 0.6)), gap * 0.35)
-        let ease = u * u * (1 - u) * (1 - u) * 16
-        let upHint = length(to.up) > 1e-8 ? normalize(to.up) : V3(0, 0, 1)
-        let lift = upHint - dir * dot(upHint, dir)
-        if length(lift) > 1e-8 { pos += normalize(lift) * liftMax * ease }
-        // Ease the look toward the destination — long enough to avoid a whip-pan flash,
-        // short enough that the next body is in frame for most of the trip.
-        let lookT = smoother(min(1, u / 0.40))
-        let look = mix(from.lookAt, to.lookAt, lookT)
-        let up = slerpUnit(from.up, to.up, smoother(u))
+        let T = duration ?? Self.duration(from: from, to: to)
+        let s = pathU(u, duration: T)
+        let pos = mix(from.position, to.position, s)
+        let look = mix(from.lookAt, to.lookAt, s)
+        let up = slerpUnit(from.up, to.up, s)
         return CameraPose(position: pos, lookAt: look, up: up)
     }
 

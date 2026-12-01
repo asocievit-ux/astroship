@@ -467,5 +467,36 @@ final class ScenicFramingTests: XCTestCase {
         }
     }
 
+    func testTourPathEasesInAndOutOverTwoSeconds() {
+        let from = CameraPose(position: V3(0, 0, 0), lookAt: V3(0, 0, 1), up: V3(0, 0, 1))
+        let to = CameraPose(position: V3(1_000_000, 0, 0), lookAt: V3(1_000_000, 0, 1), up: V3(0, 0, 1))
+        let T = TourFlight.duration(from: from, to: to)
+        XCTAssertGreaterThanOrEqual(T, 4)
+        // First 2 seconds (ease-in) cover less path than the following 2 seconds of cruise.
+        let s0 = TourFlight.pathU(0, duration: T)
+        let s2 = TourFlight.pathU(2 / T, duration: T)
+        let s4 = TourFlight.pathU(4 / T, duration: T)
+        XCTAssertEqual(s0, 0, accuracy: 1e-9)
+        XCTAssertEqual(TourFlight.pathU(1, duration: T), 1, accuracy: 1e-9)
+        XCTAssertLessThan(s2 - s0, s4 - s2)
+        // Mid-cruise is constant speed: equal Δt ⇒ equal Δs.
+        let mid = 0.5
+        let dt = 0.5 / T
+        let a = TourFlight.pathU(mid - dt, duration: T)
+        let b = TourFlight.pathU(mid, duration: T)
+        let c = TourFlight.pathU(mid + dt, duration: T)
+        XCTAssertEqual(b - a, c - b, accuracy: 1e-6)
+        // Last 2 seconds cover less than the 2 seconds of cruise before them.
+        let sEnd = TourFlight.pathU(1, duration: T)
+        let sTm2 = TourFlight.pathU((T - 2) / T, duration: T)
+        let sTm4 = TourFlight.pathU((T - 4) / T, duration: T)
+        XCTAssertLessThan(sEnd - sTm2, sTm2 - sTm4)
+        // Position is a straight line; endpoints exact.
+        let midPose = TourFlight.interpolate(from: from, to: to, t: 0.5, duration: T)
+        XCTAssertEqual(midPose.position.y, 0, accuracy: 1e-6)
+        XCTAssertEqual(length(TourFlight.interpolate(from: from, to: to, t: 0, duration: T).position - from.position), 0, accuracy: 1e-9)
+        XCTAssertEqual(length(TourFlight.interpolate(from: from, to: to, t: 1, duration: T).position - to.position), 0, accuracy: 1e-9)
+    }
+
 
 }

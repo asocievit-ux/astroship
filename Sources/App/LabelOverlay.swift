@@ -85,25 +85,4 @@ enum TapPicker {
         }
         return best?.0
     }
-
-    /// Prefer a UFO unless the tap is directly on a large planet/sun disc.
-    static func pickUFO(at p: CGPoint, ufos: [UFOMarker], bodies: [ScreenMarker], focus: BodyID) -> UFOEntity? {
-        // A direct hit on a large disc (sun, planet) still selects that body.
-        for m in bodies {
-            let d = hypot(m.point.x - p.x, m.point.y - p.y)
-            if d <= m.radius {
-                let k = Catalog.body(m.id).kind
-                if k == .star || k == .planet { return nil }
-            }
-        }
-        var best: (UFOEntity, CGFloat)?
-        let slop: CGFloat = 64
-        for m in ufos {
-            let d = hypot(m.point.x - p.x, m.point.y - p.y)
-            let edge = max(0, d - m.radius)
-            guard edge < slop else { continue }
-            if edge < (best?.1 ?? .infinity) { best = (m.entity, edge) }
-        }
-        return best?.0
-    }
 }

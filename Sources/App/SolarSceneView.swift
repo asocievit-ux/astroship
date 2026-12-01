@@ -56,13 +56,8 @@ struct SolarSceneView: UIViewRepresentable {
         @objc func pan(_ g: UIPanGestureRecognizer) {
             model.noteInteraction()
             if model.touring { model.endTour(); return }
-            if model.ufoViewing { return }   // rider camera: no orbit jerk
             let t = g.translation(in: g.view)
             g.setTranslation(.zero, in: g.view)
-            if model.viewer.ufoEntity != nil, !model.viewer.ufoView {
-                model.viewer.orbitUFO(yaw: Double(t.x) * 0.006, pitch: Double(t.y) * 0.006)
-                return
-            }
             model.releaseLockedCamera()
             let s = model.viewer
             s.yaw -= Double(t.x) * 0.006
@@ -72,17 +67,7 @@ struct SolarSceneView: UIViewRepresentable {
         @objc func pinch(_ g: UIPinchGestureRecognizer) {
             model.noteInteraction()
             if model.touring { model.endTour(); return }
-            if model.ufoViewing { return }
             let s = model.viewer
-            if s.ufoEntity != nil, !s.ufoView {
-                if g.state == .began { startDistance = 1 }
-                guard g.scale > 0 else { return }
-                // Incremental scale from the previous callback.
-                let f = Double(g.scale) / startDistance
-                startDistance = Double(g.scale)
-                s.scaleUFOFollow(f)
-                return
-            }
             model.releaseLockedCamera()
             if g.state == .began { startDistance = s.distanceKm }
             guard g.scale > 0 else { return }
@@ -98,7 +83,6 @@ struct SolarSceneView: UIViewRepresentable {
             if model.touring { model.endTour(); return }         // tour: a tap ends it, controls come back
             if model.sleepMessageVisible { model.dismissSleepMessage() }
             if model.showOrbitMenu { model.showOrbitMenu = false; return }
-            if model.ufoViewing { model.exitUFOView(); return }
             if model.viewing { model.viewing = false; return }   // viewing mode: a tap only restores the controls
             guard let v = g.view as? SCNView else { return }
             let p = g.location(in: v)

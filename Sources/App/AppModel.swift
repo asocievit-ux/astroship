@@ -90,22 +90,16 @@ final class AppModel: ObservableObject {
     @Published var showMusic = false   // Settings > Music pushed (screenshot mode)
     @Published var showOrbitMenu = false
     @Published var orbitDisplay: OrbitDisplay = .solar
-    /// Settings > UFO mode. Default off; when on, occasional craft appear in the scene.
+    /// Settings > UFO mode. Default off; when on, small classic saucers drift around the viewed planet.
     @Published var ufoMode = false {
         didSet {
             viewer.ufoMode = ufoMode
             UserDefaults.standard.set(ufoMode, forKey: "ufoMode")
             if !ufoMode {
-                if ufoViewing { viewer.endUFOView(); ufoViewing = false }
-                selectedUFO = nil
-                if viewer.ufoEntity != nil { viewer.clearFollowLock() }
             }
         }
     }
     @Published var showInfo = true
-    /// Observed UFO / anomaly (info card). Independent of the parent body `info`.
-    @Published var selectedUFO: UFOEntity?
-    @Published var ufoViewing = false
     /// Viewing mode: every bar and card hidden, only the scene. Any tap brings the controls back.
     @Published var viewing = false
     /// Brief on-screen note shown when Sleep mode starts (about 5 seconds, then fades).
@@ -247,15 +241,9 @@ final class AppModel: ObservableObject {
         if on { v.preferredFramesPerSecond = 60 }
     }
 
-    /// Tap on the 3D view: UFOs (when UFO mode is on) or the nearest body. Returns false if nothing is near.
+    /// Tap on the 3D view: the nearest body. Returns false if nothing is near.
     @discardableResult
     func handleTap(at p: CGPoint) -> Bool {
-        if ufoViewing { exitUFOView(); return true }
-        if ufoMode, let entity = TapPicker.pickUFO(at: p, ufos: viewer.ufoMarkers,
-                                                   bodies: viewer.markers, focus: viewer.focus) {
-            selectUFO(entity)
-            return true
-        }
         guard let id = TapPicker.pick(at: p, markers: viewer.markers, focus: viewer.focus) else { return false }
         select(id)
         return true
@@ -337,43 +325,7 @@ final class AppModel: ObservableObject {
         // that eases out to the wide picker framing. Do not snap via releaseLockedCamera first.
         viewer.beginApproach(to: id)
         focus = id
-        selectedUFO = nil
-        ufoViewing = false
         showInfo = true
-    }
-
-    func selectUFOSpot(_ spot: UFOSpot, enterView: Bool = false) {
-        selectUFO(.spot(spot), enterView: enterView)
-    }
-
-    func selectUFO(_ entity: UFOEntity, enterView: Bool = false) {
-        if touring { endTour(finished: false) }
-        showOrbitMenu = false
-        hideArrivalName()
-        mode = .heliocentric
-        viewer.mode = .heliocentric
-        if ufoViewing { exitUFOView() }
-        viewer.beginApproach(to: entity, enterView: enterView && entity.canRide)
-        focus = entity.focus
-        selectedUFO = entity
-        showInfo = true
-        showArrivalName(text: entity.localizedName, visibleFor: 5)
-    }
-
-    func enterUFOView() {
-        guard ufoMode, let entity = selectedUFO ?? viewer.ufoEntity, entity.canRide else { return }
-        if touring { endTour(finished: false) }
-        showPicker = false
-        selectedUFO = entity
-        viewer.ufoEntity = entity
-        viewer.beginUFOView()
-        ufoViewing = true
-        showArrivalName(text: entity.localizedName, visibleFor: 5)
-    }
-
-    func exitUFOView() {
-        viewer.endUFOView()
-        ufoViewing = false
     }
 
     // MARK: Sleep mode
@@ -452,12 +404,7 @@ final class AppModel: ObservableObject {
         let d = length(rel)
         viewer.focus = focus
         self.focus = focus
-        let floor: Double
-        if let entity = viewer.ufoEntity {
-            floor = max(UFOSpots.trueRadiusKm(entity) * 2, 0.03)
-        } else {
-            floor = ViewerState.minDistance(focus)
-        }
+        let floor = ViewerState.minDistance(focus)
         viewer.distanceKm = max(d, floor)
         if d > 1e-6 {
             viewer.pitch = asin(max(-1, min(1, rel.y / d)))
@@ -621,17 +568,8 @@ final class AppModel: ObservableObject {
                         periodDays: Catalog.periodDays(id, jd: jd))
         if focus != id { focus = id }
         if let arrived = viewer.takePendingArrival() {
-            if let entity = viewer.ufoEntity {
-                showArrivalName(text: entity.localizedName, visibleFor: 5)
-                selectedUFO = entity
-                showInfo = true
-                ufoViewing = viewer.ufoView
-            } else {
-                // Info card was opened at select-time; it and the name fade 2 s after arrival.
-                showArrivalName(for: arrived, dismissInfoAfter: 2)
-            }
-        } else if ufoViewing != viewer.ufoView {
-            ufoViewing = viewer.ufoView
+            // Info card was opened at select-time; it and the name fade 2 s after arrival.
+            showArrivalName(for: arrived, dismissInfoAfter: 2)
         }
     }
 
@@ -726,14 +664,25 @@ final class AppModel: ObservableObject {
             showOrbitMenu = true
             return
         case "orbitclose":
-            // Close-up of Saturn with Sun-centred orbit lines, to check they stay smooth.
-            viewing = false
+            // Close-up of a Sun-centred (Earth) orbit curve, looking along the path
+            // far from the planet itself — this is where chords used to look polygonal.
+            viewing = true
             showInfo = false
             setOrbitDisplay(.solar)
-            let st = Ephemeris.state(jd: viewer.clock.jd)
-            let d = Catalog.body(.saturn).radiusKm * 8
-            let pose = ScenicFraming.sunlitStopPose(focus: st[.saturn], sun: st[.sun], distanceKm: d)
-            seedOrbit(from: pose, focus: .saturn)
+            mode = .heliocentric
+            viewer.mode = .heliocentric
+            let jd = viewer.clock.jd
+            let period = Catalog.periodDays(.earth, jd: jd) ?? 365.25
+            let p = Ephemeris.relativeToParent(.earth, jd: jd + period * 0.18)
+            let p2 = Ephemeris.relativeToParent(.earth, jd: jd + period * 0.18 + 0.01)
+            var tangent = p2 - p
+            if length(tangent) < 1 { tangent = V3(0, 1, 0) }
+            tangent = normalize(tangent)
+            let outward = normalize(p)
+            let cam = p + outward * 18_000 - tangent * 55_000
+            let look = p
+            let pose = CameraPose(position: cam, lookAt: look, up: V3(0, 0, 1))
+            seedOrbit(from: pose, focus: .sun)
             setRate(1)
             return
         case "tourname":
@@ -841,60 +790,47 @@ final class AppModel: ObservableObject {
                 self?.showSettings = true
             }
             return
-        case "ufo", "ufomars", "ufoearth", "ufosaturn", "ufophobos", "ufomoon",
-             "ufoumuamua", "ufoapollo", "ufosts75", "ufoiss", "ufotictac",
-             "ufophoenix", "ufowow", "ufotabby":
-            let map: [String: UFOSpot] = [
-                "ufo": .sunAnomalies, "ufomars": .cydonia, "ufoearth": .blackKnight,
-                "ufosaturn": .saturnObject, "ufophobos": .phobosMonolith, "ufomoon": .moonBase,
-                "ufoumuamua": .oumuamua, "ufoapollo": .apollo, "ufosts75": .sts75,
-                "ufoiss": .issLights, "ufotictac": .ticTac, "ufophoenix": .phoenix,
-                "ufowow": .wow, "ufotabby": .tabby
-            ]
-            let spot = map[name]!
-            viewing = true
-            showInfo = name == "ufo" ? false : false
-            ufoMode = true
-            setOrbitDisplay(.none)
-            viewer.lockToUFOSpot(spot)
-            focus = spot.focus
-            selectedUFO = .spot(spot)
-            showArrivalName(text: spot.localizedName, hold: true)
-            setRate(0)
-            return
-        case "ufospots":
-            applyOpeningView()
-            viewing = false
-            ufoMode = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-                self?.showPicker = true
-            }
-            return
-        case "ufoinfo":
-            // Observed anomaly: close framing, info card (what / when / official), bars on.
-            viewing = false
-            showInfo = true
-            ufoMode = true
-            setOrbitDisplay(.none)
-            viewer.lockToUFOSpot(.ticTac)
-            focus = UFOSpot.ticTac.focus
-            selectedUFO = .spot(.ticTac)
-            showArrivalName(text: UFOSpot.ticTac.localizedName, hold: true)
-            setRate(0)
-            return
-        case "ufoview":
-            // First-person rider camera along a moving craft, with a clear exit control.
+        case "ufo":
+            // Cute saucers slowly observing Earth, chrome hidden.
             viewing = true
             showInfo = false
             ufoMode = true
             setOrbitDisplay(.none)
-            viewer.lockToUFOSpot(.ticTac)
-            focus = UFOSpot.ticTac.focus
-            selectedUFO = .spot(.ticTac)
-            viewer.beginUFOView()
-            ufoViewing = true
-            showArrivalName(text: UFOSpot.ticTac.localizedName, hold: true)
-            setRate(0)
+            mode = .heliocentric
+            viewer.mode = .heliocentric
+            let st = Ephemeris.state(jd: viewer.clock.jd)
+            let d = Catalog.body(.earth).radiusKm * 9
+            let pose = ScenicFraming.sunlitStopPose(focus: st[.earth], sun: st[.sun], distanceKm: d)
+            seedOrbit(from: pose, focus: .earth)
+            setRate(1)
+            return
+        case "far":
+            // Zoomed far out in heliocentric view: stars and planets must still be visible
+            // (no premature z-far clipping of the starfield or bodies).
+            viewing = true
+            showInfo = false
+            ufoMode = false
+            setOrbitDisplay(.solar)
+            mode = .heliocentric
+            viewer.mode = .heliocentric
+            viewer.focus = .sun; focus = .sun
+            viewer.distanceKm = 2.0e10   // ~134 AU
+            viewer.yaw = 0.45
+            viewer.pitch = 0.55
+            setRate(1)
+            return
+        case "orbitmid":
+            // Mid-distance Sun-centred orbit lines (inner solar system).
+            viewing = true
+            showInfo = false
+            setOrbitDisplay(.solar)
+            mode = .heliocentric
+            viewer.mode = .heliocentric
+            viewer.focus = .sun; focus = .sun
+            viewer.distanceKm = 1.25e9
+            viewer.yaw = 0.45
+            viewer.pitch = 0.72
+            setRate(1)
             return
         case "touropen":
             // A settled tour frame centred on a planet (Jupiter), UI hidden. The live tour
