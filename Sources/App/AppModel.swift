@@ -143,6 +143,7 @@ final class AppModel: ObservableObject {
 
     /// First install: the galactic overview (month-per-second). Later launches: a random scenic
     /// composition at real time (1×, LIVE, current date), never repeating the last one.
+    /// On every launch the bars stay hidden until the user taps the scene.
     func applyColdStart() {
         let d = UserDefaults.standard
         let first = d.object(forKey: "launch.hasOpened") == nil
@@ -152,6 +153,8 @@ final class AppModel: ObservableObject {
         } else {
             applyRandomLaunch()
         }
+        viewing = true
+        showInfo = false
     }
 
     func applyRandomLaunch() {
@@ -165,7 +168,8 @@ final class AppModel: ObservableObject {
         applyLaunchComposition(shot)
     }
 
-    /// 2nd+ launch (and launch screenshots): the named composition, bars visible, time at 1× LIVE.
+    /// 2nd+ launch (and launch screenshots): the named composition at 1× LIVE, chrome hidden
+    /// until the first tap — same as the first-launch galactic overview.
     func applyLaunchComposition(_ shot: ScenicShot) {
         clearLockedCamera()
         mode = .heliocentric
@@ -177,7 +181,7 @@ final class AppModel: ObservableObject {
         goLive()
         setRate(1)
         showInfo = false
-        viewing = false
+        viewing = true
     }
 
     func clearLockedCamera() {
