@@ -146,45 +146,51 @@ struct TopBar: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        HStack(alignment: .center, spacing: 6) {
-            VStack(alignment: .leading, spacing: 2) {
-                if model.isLive {
-                    HStack(spacing: 6) {
-                        Circle().fill(Color.red).frame(width: 7, height: 7)
-                        Text(L("time.live")).font(.caption2.weight(.bold)).foregroundStyle(Color.red)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 6) {
+                VStack(alignment: .leading, spacing: 2) {
+                    if model.isLive {
+                        HStack(spacing: 6) {
+                            Circle().fill(Color.red).frame(width: 7, height: 7)
+                            Text(L("time.live")).font(.caption2.weight(.bold)).foregroundStyle(Color.red)
+                        }
+                    }
+                    Text(model.dateText.isEmpty ? " \n " : model.dateText)
+                        .font(.caption.monospacedDigit()).foregroundStyle(.white)
+                        .lineLimit(2).multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 8).padding(.vertical, 6)
+                .glass()
+                .layoutPriority(2)
+                Spacer(minLength: 2)
+                // Orbit | tour | galaxy | settings | sleep. Sleep sits immediately
+                // trailing of the gear so the tornado menu has room on small phones.
+                HStack(spacing: 1) {
+                    ModeToggle(embedded: true)
+                    Rectangle().fill(Color.white.opacity(0.25)).frame(width: 1, height: 22).padding(.horizontal, 2)
+                    Button { model.startTour() } label: {
+                        RocketGlyph().frame(width: 34, height: 34).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(L("tour.start"))
+                    #if os(visionOS)
+                    ImmersiveToggle()
+                    #endif
+                    IconButton(system: "hurricane", label: L("galaxy.title"), embedded: true) { model.showOrbitMenu = false; model.showGalaxy = true }
+                    IconButton(system: "gearshape", label: L("settings.title"), embedded: true) { model.showOrbitMenu = false; model.showSettings = true }
+                    IconButton(system: "moon.zzz", label: L("sleep.mode"), embedded: true) {
+                        model.showOrbitMenu = false
+                        model.startSleepMode()
                     }
                 }
-                Text(model.dateText.isEmpty ? " \n " : model.dateText)
-                    .font(.caption.monospacedDigit()).foregroundStyle(.white)
-                    .lineLimit(2).multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                .padding(3)
+                .glass()
+                .layoutPriority(1)
             }
-            .padding(.horizontal, 8).padding(.vertical, 6)
-            .glass()
-            .layoutPriority(2)
-            Spacer(minLength: 2)
-            // Sleep | orbit-display | tour | galaxy | settings. Sleep sits immediately
-            // leading of the orbit (Saturn/tornado) button. Tight spacing so small phones fit.
-            HStack(spacing: 1) {
-                IconButton(system: "moon.zzz", label: L("sleep.mode"), embedded: true) {
-                    model.showOrbitMenu = false
-                    model.startSleepMode()
-                }
-                ModeToggle(embedded: true)
-                Rectangle().fill(Color.white.opacity(0.25)).frame(width: 1, height: 22).padding(.horizontal, 2)
-                Button { model.startTour() } label: {
-                    RocketGlyph().frame(width: 34, height: 34).contentShape(Rectangle())
-                }
-                .accessibilityLabel(L("tour.start"))
-                #if os(visionOS)
-                ImmersiveToggle()
-                #endif
-                IconButton(system: "hurricane", label: L("galaxy.title"), embedded: true) { model.showOrbitMenu = false; model.showGalaxy = true }
-                IconButton(system: "gearshape", label: L("settings.title"), embedded: true) { model.showOrbitMenu = false; model.showSettings = true }
+            if model.showOrbitMenu {
+                OrbitDisplayMenu()
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(3)
-            .glass()
-            .layoutPriority(1)
         }
         .padding(.top, 6)
         .zIndex(10)
@@ -216,14 +222,6 @@ struct ModeToggle: View {
         }
         .accessibilityLabel(L("frame.orbitDisplay"))
         .accessibilityValue(L(display.titleKey))
-        .overlay(alignment: .topTrailing) {
-            if model.showOrbitMenu {
-                OrbitDisplayMenu()
-                    .environmentObject(model)
-                    .offset(y: 42)
-            }
-        }
-        .zIndex(model.showOrbitMenu ? 20 : 0)
         if embedded { btn } else { btn.padding(3).glass() }
     }
 }
@@ -238,7 +236,7 @@ struct OrbitDisplayMenu: View {
             row(.none, "circle.slash", L("frame.noOrbit"))
         }
         .padding(.vertical, 6)
-        .frame(minWidth: 280)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .glass()
         .shadow(color: .black.opacity(0.45), radius: 16, y: 6)
         .accessibilityLabel(L("frame.orbitDisplay"))
@@ -256,7 +254,10 @@ struct OrbitDisplayMenu: View {
                     }
                 }
                 .frame(width: 22)
-                Text(title).font(.body)
+                Text(title)
+                    .font(.body)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading)
                 Spacer(minLength: 12)
                 if on {
                     Image(systemName: "checkmark")

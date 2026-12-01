@@ -47,22 +47,34 @@ enum TourStop: Equatable {
     var closeFactor: Double { self == .belt ? 0.8 : 0.62 }
 }
 
-/// One leg of the tour: a cinematic framing, or a planet/moon/dwarf stop.
+/// One leg of the tour: the fixed helix opening, a cinematic framing, or a planet/moon/dwarf stop.
 enum TourLeg: Equatable {
+    /// Fixed first (and loop) stop: galactic helix, 1 month/s, Sun-centred, UI hidden.
+    case helixOpening
     case scenic(ScenicShot)
     case stop(TourStop)
 
-    /// One cycle: every catalog planet, moon and dwarf, each once, in random order.
-    /// Scenic compositions are not mixed in, so a body is never skipped or repeated in a cycle.
+    /// Body-only shuffle (no opening). Used after the helix opening is prepended.
     static func shuffledCourse() -> [TourLeg] {
         TourStop.tourBodies.map { TourLeg.stop($0) }.shuffled()
     }
 
+    /// Live tour: helix opening first, then every catalog planet, moon and dwarf once, shuffled.
+    static func liveCourse() -> [TourLeg] {
+        [.helixOpening] + shuffledCourse()
+    }
+
     var focus: BodyID {
         switch self {
+        case .helixOpening: return .sun
         case .scenic(let s): return ScenicFraming.focus(of: s)
         case .stop(let s): return s.focus
         }
+    }
+
+    var isHelixOpening: Bool {
+        if case .helixOpening = self { return true }
+        return false
     }
 }
 
@@ -88,17 +100,17 @@ final class TourDirector {
     /// When true, the current fly is held at `debugFlyHold` (for mid-flight screenshots).
     var debugFlyHold: Double?
 
-    func start(course provided: [TourLeg]? = nil) {
+    func start(course provided: [TourLeg]? = nil, flyToFirst: Bool = true) {
         guard let model else { return }
+        let st0 = Ephemeris.state(jd: model.viewer.clock.jd)
+        let from0 = currentPose(state: st0)
         stop()
-        model.viewer.mode = .heliocentric
-        model.goLive()
-        model.setRate(1)                     // orbital time: real time, current date
         model.showInfo = false
-        course = provided ?? TourLeg.shuffledCourse()
+        course = provided ?? TourLeg.liveCourse()
         guard !course.isEmpty else { return }
         index = 0
-        begin(course[0], flying: false)
+        // Fly from the live camera into the first stop — never teleport there.
+        begin(course[0], flying: flyToFirst && from0 != nil, from: from0)
         let t = Timer(timeInterval: 1.0 / 30, repeats: true) { _ in
             Task { @MainActor [weak self] in self?.tick() }
         }
@@ -135,7 +147,7 @@ final class TourDirector {
         flyStart = CACurrentMediaTime()
         flyDuration = TourFlight.duration(from: flyFrom!, to: flyTo!)
         debugFlyHold = min(max(progress, 0), 0.99)
-        apply(TourFlight.interpolate(from: flyFrom!, to: flyTo!, t: debugFlyHold!), focus: to.focus)
+        apply(TourFlight.interpolate(from: flyFrom!, to: flyTo!, t: debugFlyHold!, duration: flyDuration), focus: to.focus)
         let t = Timer(timeInterval: 1.0 / 30, repeats: true) { _ in
             Task { @MainActor [weak self] in self?.tick() }
         }
@@ -143,17 +155,23 @@ final class TourDirector {
         timer = t
     }
 
-    private func begin(_ leg: TourLeg, flying: Bool) {
+    private func begin(_ leg: TourLeg, flying: Bool, from: CameraPose? = nil) {
         guard let model else { return }
         stopStart = CACurrentMediaTime()
+        // Apply this leg's rate / orbit mode at the start of the transition so the
+        // flight itself already shows the destination world (no snap mid-flight).
+        applyAtmosphere(for: leg)
         let st = Ephemeris.state(jd: model.viewer.clock.jd)
         let dest = pose(leg, state: st, drift: 0)
-        if flying, let current = currentPose(state: st) {
+        if flying, let current = from ?? currentPose(state: st) {
             model.hideArrivalName()
             flyFrom = current
             flyTo = dest
             flyStart = CACurrentMediaTime()
             flyDuration = TourFlight.duration(from: current, to: dest)
+            // First frame is the current pose (u = 0); never jump to the destination.
+            apply(TourFlight.interpolate(from: current, to: dest, t: 0, duration: flyDuration),
+                  focus: model.viewer.focus)
         } else {
             flyFrom = nil
             flyTo = nil
@@ -163,9 +181,40 @@ final class TourDirector {
                 apply(dest, focus: leg.focus)
                 if case .stop = leg { seedOrbit(dest, focus: leg.focus) }
             }
-            model.showArrivalName(for: leg.focus)
+            if !leg.isHelixOpening {
+                model.showArrivalName(for: leg.focus)
+            }
         }
         yaw0 = model.viewer.yaw
+    }
+
+    /// Opening stop: galactic helix, 1 month/s, labels off, chrome already hidden.
+    /// Body / scenic stops: 1× LIVE, heliocentric, no trails (the usual tour look).
+    private func applyAtmosphere(for leg: TourLeg) {
+        guard let model else { return }
+        model.viewing = true
+        model.showInfo = false
+        if leg.isHelixOpening {
+            model.mode = .galactic
+            model.viewer.mode = .galactic
+            model.options.trails = true
+            model.options.orbits = false
+            model.options.belt = true
+            model.options.comets = true
+            model.options.labels = false
+            model.setRate(AppModel.openingRate)
+            model.hideArrivalName()
+        } else {
+            model.mode = .heliocentric
+            model.viewer.mode = .heliocentric
+            model.options.trails = false
+            model.options.orbits = false
+            model.options.belt = true
+            model.options.comets = true
+            model.options.labels = true
+            model.goLive()
+            model.setRate(1)
+        }
     }
 
     private func tick() {
@@ -175,26 +224,31 @@ final class TourDirector {
         let leg = course[index]
 
         if let hold = debugFlyHold, let a = flyFrom, let b = flyTo {
-            apply(TourFlight.interpolate(from: a, to: b, t: hold), focus: leg.focus)
+            apply(TourFlight.interpolate(from: a, to: b, t: hold, duration: flyDuration), focus: leg.focus)
             return
         }
 
-        if let a = flyFrom, let b = flyTo {
+        if let a = flyFrom {
+            // Re-anchor the destination to the live ephemeris every tick so a moving body
+            // cannot leave a stale end pose that would jump at arrival.
+            let b = pose(leg, state: st, drift: 0)
+            flyTo = b
             var u = (now - flyStart) / max(flyDuration, 0.1)
             if u >= 1 {
                 flyFrom = nil
                 flyTo = nil
-                if case .scenic(let shot) = leg {
-                    applyScenic(shot, drift: 0)
-                } else {
-                    apply(b, focus: leg.focus)
-                    if case .stop = leg { seedOrbit(b, focus: leg.focus) }
-                }
+                // Arriving pose is settled(t: 0) == live dest; seed yaw/pitch without dropping
+                // the locked pose, so the next frame cannot snap onto the orbit camera.
+                apply(settledPose(leg, state: st, t: 0), focus: leg.focus)
+                if case .stop = leg { seedOrbit(b, focus: leg.focus, keepLockedPose: true) }
+                if case .scenic(let shot) = leg { applyScenic(shot, drift: 0) }
                 yaw0 = model.viewer.yaw
-                stopStart = now   // 22 s hold starts on arrival, not when the fly began
-                model.showArrivalName(for: leg.focus)
+                stopStart = now   // hold starts on arrival, not when the fly began
+                if !leg.isHelixOpening {
+                    model.showArrivalName(for: leg.focus)
+                }
             } else {
-                apply(TourFlight.interpolate(from: a, to: b, t: u), focus: leg.focus)
+                apply(TourFlight.interpolate(from: a, to: b, t: u, duration: flyDuration), focus: leg.focus)
             }
         } else {
             // Settled: keep moving for the whole stop (constant-rate orbit + slight dolly),
@@ -203,20 +257,24 @@ final class TourDirector {
             apply(settledPose(leg, state: st, t: t), focus: leg.focus)
         }
 
-        if debugFlyHold == nil, stopStart > 0, now - stopStart >= Self.stopSeconds {
+        if debugFlyHold == nil, stopStart > 0, now - stopStart >= Self.holdSeconds(for: leg) {
             index += 1
             if index >= course.count {
-                // Loop: a new shuffle of every catalog body, avoiding an immediate repeat.
-                let last = course.last
-                var next = TourLeg.shuffledCourse()
-                if let last, next.first == last, next.count > 1 {
-                    next.append(next.removeFirst())
-                }
-                course = next
+                // Loop: helix opening first again, then a fresh body shuffle.
+                // The opening separates the last body from the next cycle, so no
+                // immediate-repeat rotation is needed.
+                course = TourLeg.liveCourse()
                 index = 0
             }
             begin(course[index], flying: true)
         }
+    }
+
+    /// Helix opening is a shorter, locked look at the galactic trails.
+    static let helixOpeningSeconds = 10.0
+
+    static func holdSeconds(for leg: TourLeg) -> Double {
+        leg.isHelixOpening ? helixOpeningSeconds : stopSeconds
     }
 
     /// About 2° per second (~44° over a 22-second stop), never easing to a halt.
@@ -226,6 +284,9 @@ final class TourDirector {
         let base: CameraPose
         let focusP: V3
         switch leg {
+        case .helixOpening:
+            // Locked Sun-centred helix framing; time at 1 month/s does the motion.
+            return ScenicFraming.helixOpeningPose(state: state)
         case .scenic(let shot):
             base = ScenicFraming.tourPose(shot, state: state, drift: 0)
             focusP = state[ScenicFraming.focus(of: shot)]
@@ -233,23 +294,17 @@ final class TourDirector {
             base = bodyArrivalPose(s, state: state)
             focusP = state[s.focus]
         }
-        // Slow inward 12% plus a tiny continuous breath so distance never quite freezes.
-        let dolly = 1 - 0.12 * (1 - exp(-t / 28)) + 0.02 * sin(t * 0.35)
+        // Monotonic inward dolly (no breathing). One consistent orbit direction — never
+        // a left-right sine sway. Moons orbit around the parent–moon line so the parent
+        // stays in the background.
+        let dolly = 1 - 0.12 * (1 - exp(-t / 28))
         let axis: V3
-        let angle: Double
         if case .stop(let s) = leg, s != .belt {
             axis = ScenicFraming.tourStopOrbitAxis(id: s.focus, state: state)
-            if Catalog.body(s.focus).kind == .moon {
-                // Small sway around the parent–moon line so the planet stays behind.
-                angle = (12 * .pi / 180) * sin(t * (2 * .pi / 16))
-            } else {
-                // Constant-rate orbit around the Sun–body line: phase stays ~30°, always dayside.
-                angle = t * Self.settledOrbitRate
-            }
         } else {
-            axis = base.up
-            angle = t * Self.settledOrbitRate
+            axis = length(base.up) > 1e-8 ? base.up : V3(0, 0, 1)
         }
+        let angle = t * Self.settledOrbitRate
         return Self.orbit(base, around: focusP, angle: angle, dolly: dolly, axis: axis)
     }
 
@@ -270,6 +325,8 @@ final class TourDirector {
 
     private func pose(_ leg: TourLeg, state: EphemerisState, drift: Double) -> CameraPose {
         switch leg {
+        case .helixOpening:
+            return ScenicFraming.helixOpeningPose(state: state)
         case .scenic(let s):
             return ScenicFraming.tourPose(s, state: state, drift: drift)
         case .stop(let s):
@@ -294,7 +351,15 @@ final class TourDirector {
 
     private func currentPose(state: EphemerisState) -> CameraPose? {
         guard let model else { return nil }
+        // Same sources as the renderer, so a tour/picker handoff never starts from a
+        // reconstructed orbit camera that disagrees with the on-screen pose.
+        if let p = model.viewer.approachPose(now: CACurrentMediaTime()) { return p }
+        if let p = model.viewer.followPose() { return p }
         if let p = model.viewer.customPose { return p }
+        if model.viewer.sleepFraming {
+            let p = SleepFraming.pose(sun: state[.sun], saturn: state[.saturn])
+            return CameraPose(position: p.position, lookAt: p.lookAt, up: V3(0, 0, 1))
+        }
         if let shot = model.viewer.scenicShot {
             return ScenicFraming.tourPose(shot, state: state, drift: model.viewer.scenicDrift)
         }
@@ -315,6 +380,7 @@ final class TourDirector {
         model.viewer.scenicShot = nil
         model.viewer.scenicDrift = 0
         model.viewer.scenicCenterOnBody = false
+        model.viewer.sleepFraming = false
         model.viewer.customPose = pose
     }
 
@@ -332,7 +398,7 @@ final class TourDirector {
         model.viewer.scenicCenterOnBody = true
     }
 
-    private func seedOrbit(_ pose: CameraPose, focus: BodyID) {
+    private func seedOrbit(_ pose: CameraPose, focus: BodyID, keepLockedPose: Bool = false) {
         guard let model else { return }
         let st = Ephemeris.state(jd: model.viewer.clock.jd)
         let rel = pose.position - st[focus]
@@ -347,6 +413,8 @@ final class TourDirector {
         }
         model.viewer.fly = nil
         model.viewer.approachFly = nil
-        model.viewer.customPose = nil
+        if !keepLockedPose {
+            model.viewer.customPose = nil
+        }
     }
 }

@@ -88,4 +88,46 @@ public enum Ephemeris {
             }
         }
     }
+
+    /// View-dependent orbit tessellation in the parent frame (km). Subdivides any chord
+    /// whose midpoint error (true orbit vs chord) subtends more than `maxAngle` at the
+    /// camera, so a close-up of a Sun-centred path stays a smooth curve. Density follows
+    /// the camera, not the body's current longitude.
+    public static func adaptiveOrbit(_ id: BodyID, jd: Double, cameraParentKm: V3,
+                                     maxAngle: Double = 0.00022,
+                                     minCount: Int = 192, maxCount: Int = 4096) -> [V3] {
+        switch Catalog.body(id).orbit {
+        case .none: return []
+        default:
+            let period = Catalog.periodDays(id, jd: jd) ?? 365.25
+            func pt(_ f: Double) -> V3 {
+                var x = f
+                x -= x.rounded(.down)  // wrap to [0, 1)
+                if x < 0 { x += 1 }
+                return relativeToParent(id, jd: jd + period * x)
+            }
+            let n0 = max(minCount, 8)
+            var fracs: [Double] = (0..<n0).map { Double($0) / Double(n0) }
+            var i = 0
+            while i < fracs.count, fracs.count < maxCount {
+                let f0 = fracs[i]
+                let f1 = (i + 1 < fracs.count) ? fracs[i + 1] : 1
+                let p0 = pt(f0), p1 = pt(f1)
+                let midF = f0 + 0.5 * (f1 - f0)
+                let pMid = pt(midF)
+                let chord = (p0 + p1) * 0.5
+                let err = length(pMid - chord)
+                let camDist = max(length(cameraParentKm - pMid), 1)
+                let span = length(p1 - p0)
+                if err > camDist * maxAngle || span > camDist * maxAngle * 8 {
+                    fracs.insert(midF, at: i + 1)
+                } else {
+                    i += 1
+                }
+            }
+            var pts = fracs.map(pt)
+            pts.append(pts[0])  // close the loop for a ribbon
+            return pts
+        }
+    }
 }

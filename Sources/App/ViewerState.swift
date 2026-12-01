@@ -192,7 +192,7 @@ final class ViewerState: @unchecked Sendable {
             guard let fly = _approachFly else { return nil }
             let u = fly.hold ?? min(1, (now - fly.start) / max(fly.duration, 1e-6))
             let body = Ephemeris.position(fly.toId, jd: clock.jd)
-            return TourFlight.approach(from: fly.from, to: fly.endPose(body: body), t: u)
+            return TourFlight.approach(from: fly.from, to: fly.endPose(body: body), t: u, duration: fly.duration)
         }
     }
 
@@ -246,7 +246,7 @@ final class ViewerState: @unchecked Sendable {
             let u = fly.hold ?? min(1, (now - fly.start) / max(fly.duration, 1e-6))
             let id = fly.toId
             let body = Ephemeris.position(id, jd: clock.jd)
-            let pose = TourFlight.approach(from: fly.from, to: fly.endPose(body: body), t: u)
+            let pose = TourFlight.approach(from: fly.from, to: fly.endPose(body: body), t: u, duration: fly.duration)
             _approachFly = nil
             return (pose, id)
         }
@@ -256,7 +256,7 @@ final class ViewerState: @unchecked Sendable {
         if let fly = _approachFly {
             let u = fly.hold ?? min(1, (CACurrentMediaTime() - fly.start) / max(fly.duration, 1e-6))
             let body = Ephemeris.position(fly.toId, jd: clock.jd)
-            return TourFlight.approach(from: fly.from, to: fly.endPose(body: body), t: u)
+            return TourFlight.approach(from: fly.from, to: fly.endPose(body: body), t: u, duration: fly.duration)
         }
         if let p = _customPose { return p }
         if let shot = _scenicShot {

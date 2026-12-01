@@ -26,8 +26,28 @@ public enum ScenicFraming {
         .saturnTiltedMoon, .saturnBelowRings, .pluto, .sunComet, .titan, .greyMoon
     ]
 
+    /// Tour opening (and first-launch) camera: ~16 AU from the Sun, 16° above the ecliptic,
+    /// in the plane of the Sun's galactic velocity and behind it, looking along the motion
+    /// so helical trails stream radially from the Sun at centre, Milky Way behind.
+    public static let helixOpeningDistanceKm = 2.45e9
+    public static let helixOpeningPitch = 16.0 * .pi / 180
+
+    public static func helixOpeningAngles() -> (Double, Double) {
+        let v = Frames.eclToScene * GalacticMotion.velocityEcliptic
+        let yaw = atan2(v.x, v.z) - .pi
+        return (yaw, helixOpeningPitch)
+    }
+
+    public static func helixOpeningPose(state: EphemerisState) -> CameraPose {
+        let sun = state[.sun]
+        let (yaw, pitch) = helixOpeningAngles()
+        let dirScene = V3(cos(pitch) * sin(yaw), sin(pitch), cos(pitch) * cos(yaw))
+        let dirEcl = V3(dirScene.x, -dirScene.z, dirScene.y)
+        return CameraPose(position: sun + dirEcl * helixOpeningDistanceKm, lookAt: sun, up: V3(0, 0, 1))
+    }
+
     /// Cinematic tour shots whose look-at is a planet, moon, or dwarf (never the Sun or empty space).
-    /// The tour shuffles these with body stops; there is no fixed opening.
+    /// Body-stop legs still shuffle; the live tour prepends a fixed helix opening of its own.
     public static let tourShots: [ScenicShot] = [
         .saturnSunBand, .saturnMoonClose, .saturnMoonWide,
         .earthMars, .saturnTiltedMoon, .saturnBelowRings,

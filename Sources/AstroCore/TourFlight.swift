@@ -1,78 +1,85 @@
 import Foundation
 import simd
 
-/// Interpolation for a tour camera move: fast in the middle, the target is looked at early so
-/// it is visible from far away, and the last stretch decelerates smoothly (ease-out) so the
-/// body grows gradually instead of popping in.
+/// Interpolation for a camera flight to a body (tour and picker).
+///
+/// The path is a straight line. The first second is a gentle ease-in (zero speed at
+/// departure), then a constant-speed cruise, then a gentle ease-out over the last
+/// second. Position, look-at and up share this profile so nothing jerks or whip-pans.
 public enum TourFlight {
+    /// Ease-in / ease-out length in seconds.
+    public static let easeSeconds = 1.0
+
     public static func duration(from: CameraPose, to: CameraPose) -> Double {
         let gap = length(from.position - to.position)
-        return min(9.0, max(4.5, 5.0 + 1.15 * log10(max(gap, 1e4) / 1e5)))
+        let cruise = min(5.0, max(1.5, 1.5 + 1.15 * log10(max(gap, 1e4) / 1e5)))
+        return 2 * easeSeconds + cruise
     }
 
-    /// Picker approach: a straight line from the current camera to the arrival pose (no arcs),
-    /// looking at the (live) target almost immediately, with the last stretch easing out.
-    public static func approach(from: CameraPose, to: CameraPose, t: Double) -> CameraPose {
+    /// Peak path speed (ds/dt in 1/s) during the constant-speed cruise.
+    public static func cruisePathSpeed(duration: Double) -> Double {
+        let T = max(duration, 1e-6)
+        let te = min(easeSeconds, T * 0.5)
+        let tc = max(0, T - 2 * te)
+        let denom = te * 0.5 + tc + te * 0.5
+        return 1 / max(denom, 1e-6)
+    }
+
+    /// Path parameter in [0, 1] for progress `t` (0...1) of a flight lasting `duration` seconds.
+    /// Smoothstep speed ramps give a zero first derivative at both ends and a C1 match
+    /// to the constant cruise speed.
+    public static func pathU(_ t: Double, duration: Double) -> Double {
         let u = min(max(t, 0), 1)
-        if u >= 1 { return to }
-        if u <= 0 { return from }
-        let span = max(length(to.position - from.position), 1)
-        // Progress along the segment: long flights cruise, then ease-out the last stretch;
-        // short hops just smooth so we never reverse along the path.
-        let s: Double
-        if span <= 460_000 {
-            s = smooth(u)
-        } else {
-            let remaining = mixDistance(from: span, to: 0, u: u)
-            s = min(1, max(0, 1 - remaining / span))
+        if u <= 0 { return 0 }
+        if u >= 1 { return 1 }
+        let T = max(duration, 1e-6)
+        let te = min(easeSeconds, T * 0.5)
+        let tl = te
+        let tc = max(0, T - te - tl)
+        let denom = te * 0.5 + tc + tl * 0.5
+        let vc = 1 / max(denom, 1e-6)
+        let time = u * T
+        if time < te {
+            let tau = time / te
+            return vc * te * (tau * tau * tau - 0.5 * tau * tau * tau * tau)
         }
-        let pos = mix(from.position, to.position, s)
-        let lookT = smooth(min(1, u / 0.10))
-        let look = mix(from.lookAt, to.lookAt, lookT)
-        let up = slerpUnit(from.up, to.up, smooth(u))
-        return CameraPose(position: pos, lookAt: look, up: up)
+        let sIn = vc * te * 0.5
+        if time <= te + tc {
+            return sIn + vc * (time - te)
+        }
+        let sCruise = vc * tc
+        let tauOut = (time - (te + tc)) / max(tl, 1e-6)
+        let ds = vc * tl * (tauOut - tauOut * tauOut * tauOut + 0.5 * tauOut * tauOut * tauOut * tauOut)
+        return min(1, sIn + sCruise + ds)
     }
 
-    public static func interpolate(from: CameraPose, to: CameraPose, t: Double) -> CameraPose {
+    /// Straight-line flight used by the body picker. Same ease / cruise / ease as the tour.
+    public static func approach(from: CameraPose, to: CameraPose, t: Double,
+                                duration: Double? = nil) -> CameraPose {
+        interpolate(from: from, to: to, t: t, duration: duration)
+    }
+
+    public static func interpolate(from: CameraPose, to: CameraPose, t: Double,
+                                   duration: Double? = nil) -> CameraPose {
         let u = min(max(t, 0), 1)
-        let target = to.lookAt
-        let d0 = max(length(from.position - target), 1)
-        let d1 = max(length(to.position - target), 1)
-        let dist = mixDistance(from: d0, to: d1, u: u)
-        let dir0 = normalize(from.position - target)
-        let dir1 = normalize(to.position - target)
-        // Direction can settle a little earlier than the close approach.
-        let dir = slerpUnit(dir0, dir1, smooth(min(1, u / 0.70)))
-        var pos = target + dir * dist
-        let liftAmt = sin(.pi * u) * max(d1 * 0.6, 40_000)
-        let upHint = length(to.up) > 1e-8 ? normalize(to.up) : V3(0, 0, 1)
-        let lift = upHint - dir * dot(upHint, dir)
-        if length(lift) > 1e-8 { pos += normalize(lift) * liftAmt * 0.25 }
-        // Look at the destination early so the target is in frame for most of the trip.
-        let lookT = smooth(min(1, u / 0.18))
-        let look = mix(from.lookAt, to.lookAt, lookT)
-        let up = slerpUnit(from.up, to.up, smooth(u))
+        if u <= 0 { return from }
+        if u >= 1 { return to }
+        let T = duration ?? Self.duration(from: from, to: to)
+        let s = pathU(u, duration: T)
+        let pos = mix(from.position, to.position, s)
+        let look = mix(from.lookAt, to.lookAt, s)
+        let up = slerpUnit(from.up, to.up, s)
         return CameraPose(position: pos, lookAt: look, up: up)
     }
 
-    /// Distance to the target: cruise quickly down to a range where the body is clearly visible,
-    /// then ease-out the final approach. If we are already closer than the destination (a pull-back)
-    /// we just ease-in-out.
+    /// Kept for tests and any remaining distance-blend callers.
     public static func mixDistance(from d0: Double, to d1: Double, u: Double) -> Double {
         let u = min(max(u, 0), 1)
         if d0 <= d1 * 1.15 {
             return mix(d0, d1, smooth(u))
         }
-        // Start the slow approach once the body is a clear disc (~12× the arrival distance, or 0.4M km).
-        let approach = max(d1 * 12, d1 + 400_000)
-        let split = 0.58
-        if u < split {
-            let v = smooth(u / split)
-            return mix(d0, max(approach, d1), v)
-        }
-        let v = (u - split) / (1 - split)
-        let e = 1 - pow(1 - v, 2.4)   // strong ease-out
-        return mix(max(approach, d1), d1, e)
+        let dest = min(d0, d1)
+        return mix(d0, dest, smooth(u))
     }
 
     public static func mix(_ a: V3, _ b: V3, _ t: Double) -> V3 { a + (b - a) * t }

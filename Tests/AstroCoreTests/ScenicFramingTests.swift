@@ -110,16 +110,21 @@ final class ScenicFramingTests: XCTestCase {
         XCTAssertEqual(d100, 0, accuracy: 1)
     }
 
-    func testApproachLooksAtTheTargetEarly() {
-        let from = CameraPose(position: V3(1e8, 0, 0), lookAt: V3(0, 0, 0), up: V3(0, 0, 1))
+    func testApproachLookFollowsTheSamePathU() {
+        let from = CameraPose(position: V3(1e8, 0, 0), lookAt: V3(4e7, 0, 0), up: V3(0, 0, 1))
         let to = CameraPose(position: V3(20_000, 0, 0), lookAt: V3(0, 0, 0), up: V3(0, 0, 1))
-        let mid = TourFlight.approach(from: from, to: to, t: 0.20)
-        let ahead = normalize(mid.lookAt - mid.position)
-        let toTarget = normalize(V3(0, 0, 0) - mid.position)
-        XCTAssertGreaterThan(dot(ahead, toTarget), 0.98, "approach should already look at the target")
-        let d60 = length(TourFlight.approach(from: from, to: to, t: 0.60).position - to.lookAt)
-        let d90 = length(TourFlight.approach(from: from, to: to, t: 0.90).position - to.lookAt)
-        let d100 = length(TourFlight.approach(from: from, to: to, t: 1).position - to.lookAt)
+        let T = TourFlight.duration(from: from, to: to)
+        let mid = TourFlight.approach(from: from, to: to, t: 0.50, duration: T)
+        let s = TourFlight.pathU(0.50, duration: T)
+        let expected = TourFlight.mix(from.lookAt, to.lookAt, s)
+        XCTAssertEqual(length(mid.lookAt - expected), 0, accuracy: 1)
+        // Last 1 s of the flight is close to the arrival look (parent-in-frame for moons).
+        let tLate = (T - 0.25) / T
+        let late = TourFlight.approach(from: from, to: to, t: tLate, duration: T)
+        XCTAssertEqual(length(late.lookAt - to.lookAt) / length(from.lookAt - to.lookAt), 0, accuracy: 0.2)
+        let d60 = length(TourFlight.approach(from: from, to: to, t: 0.60, duration: T).position - to.lookAt)
+        let d90 = length(TourFlight.approach(from: from, to: to, t: 0.90, duration: T).position - to.lookAt)
+        let d100 = length(TourFlight.approach(from: from, to: to, t: 1, duration: T).position - to.lookAt)
         XCTAssertGreaterThan(d60 - d90, d90 - d100, "final approach should decelerate")
         XCTAssertEqual(d100, 20_000, accuracy: 1)
     }
@@ -198,21 +203,13 @@ final class ScenicFramingTests: XCTestCase {
 
     func testPickerApproachLocksOntoAMovingBody() {
         let from = CameraPose(position: V3(1e8, 0, 0), lookAt: V3(5e7, 0, 0), up: V3(0, 0, 1))
-        let body0 = V3(0, 0, 0)
         let body1 = V3(0, 8_000, 0)
-        let dir = normalize(from.position - body0)
+        let dir = normalize(from.position - V3(0, 0, 0))
         let d = 20_000.0
-        func pose(body: V3, t: Double) -> CameraPose {
-            let to = CameraPose(position: body + dir * d, lookAt: body, up: V3(0, 0, 1))
-            return TourFlight.approach(from: from, to: to, t: t)
-        }
-        let end = pose(body: body1, t: 1)
+        let to = CameraPose(position: body1 + dir * d, lookAt: body1, up: V3(0, 0, 1))
+        let end = TourFlight.approach(from: from, to: to, t: 1)
         XCTAssertEqual(length(end.lookAt - body1), 0, accuracy: 1)
         XCTAssertEqual(length(end.position - body1), d, accuracy: 1)
-        let mid = pose(body: body1, t: 0.4)
-        let ahead = normalize(mid.lookAt - mid.position)
-        let toBody = normalize(body1 - mid.position)
-        XCTAssertGreaterThan(dot(ahead, toBody), 0.98, "approach should stay locked on the moving body")
     }
 
 

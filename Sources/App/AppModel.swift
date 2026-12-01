@@ -92,7 +92,7 @@ final class AppModel: ObservableObject {
     @Published var showInfo = true
     /// Viewing mode: every bar and card hidden, only the scene. Any tap brings the controls back.
     @Published var viewing = false
-    /// Brief on-screen note shown when Sleep mode starts (about 5 seconds, then fades).
+    /// Brief on-screen note shown when Sleep mode starts (about 3 seconds, then fades).
     @Published var sleepMessageVisible = false
     private var sleepMessageTask: Task<Void, Never>?
     /// Subtle top-leading body name shown on arrival (tour and picker), then faded out.
@@ -140,8 +140,8 @@ final class AppModel: ObservableObject {
         viewer.mode = .galactic
         if !options.trails { options.trails = true }   // the opening view is all about the trails
         viewer.focus = .sun; focus = .sun
-        viewer.distanceKm = Self.openingDistanceKm
-        let (yaw, pitch) = Self.openingAngles()
+        viewer.distanceKm = ScenicFraming.helixOpeningDistanceKm
+        let (yaw, pitch) = ScenicFraming.helixOpeningAngles()
         viewer.yaw = yaw; viewer.pitch = pitch
         setRate(Self.openingRate)
         showInfo = false            // clean galaxy view at launch; tapping a body opens its card
@@ -149,17 +149,13 @@ final class AppModel: ObservableObject {
     }
 
     static let openingRate = 2_629_800.0          // 1 month per second
-    static let openingDistanceKm = 2.45e9         // about 16 AU: the asteroid belt spans the screen width
+    static let openingDistanceKm = ScenicFraming.helixOpeningDistanceKm         // about 16 AU
 
     /// The user's reference framing (v3): camera ~16 deg above the ecliptic, in the vertical plane that
     /// holds the Sun's galactic velocity and behind it, so with the ecliptic-north "up" the motion points
     /// straight up the screen and the helix trails stream down from the Sun; the asteroid belt is a wide,
     /// nearly edge-on ellipse. The Sun is the focus (floating origin), so the camera keeps homing on it.
-    static func openingAngles() -> (Double, Double) {
-        let v = Frames.eclToScene * GalacticMotion.velocityEcliptic
-        let yaw = atan2(v.x, v.z) - .pi
-        return (yaw, 16.0 * .pi / 180)
-    }
+    static func openingAngles() -> (Double, Double) { ScenicFraming.helixOpeningAngles() }
 
     /// First install: the galactic overview (month-per-second). Later launches: a random scenic
     /// composition at real time (1×, LIVE, current date), never repeating the last one.
@@ -241,15 +237,16 @@ final class AppModel: ObservableObject {
     private var optionsBeforeTour: DisplayOptions?
     private var orbitDisplayBeforeTour: OrbitDisplay?
 
-    func startTour(course: [TourLeg]? = nil) {
-        clearLockedCamera()
+    func startTour(course: [TourLeg]? = nil, flyToFirst: Bool = true) {
+        // Capture the on-screen pose first. Clearing the lock before start() would
+        // reconstruct an orbit-camera departure and jump the view.
         showOrbitMenu = false
         viewing = true           // hide every bar and card, like viewing mode
         showInfo = false
         touring = true
         optionsBeforeTour = options
         orbitDisplayBeforeTour = orbitDisplay
-        tour.start(course: course)   // nil → a freshly shuffled course, random first shot
+        tour.start(course: course, flyToFirst: flyToFirst)   // nil → helix opening + shuffled bodies
         // Belt-and-suspenders: if start() returned early (weak model during init),
         // still lock the first cinematic shot so the opening is not the orbit camera.
         if let first = tour.course.first, case .scenic(let shot) = first,
@@ -259,10 +256,14 @@ final class AppModel: ObservableObject {
             viewer.focus = ScenicFraming.focus(of: shot)
             focus = viewer.focus
         }
-        options.orbits = false
-        options.trails = false
-        options.belt = true
-        options.comets = true
+        // Trails / rate / frame mode for the first leg are applied by TourDirector.begin.
+        // Do not force trails off here — that would hide the helix opening.
+        if tour.course.first?.isHelixOpening != true {
+            options.orbits = false
+            options.trails = false
+            options.belt = true
+            options.comets = true
+        }
     }
 
     /// A tap (or the sleep timer) ends the tour. Finished tours return to the opening view.
@@ -281,6 +282,11 @@ final class AppModel: ObservableObject {
         tour.stop()
         touring = false
         hideArrivalName()
+        // Don't leave the user at the opening's 1 month/s if they tapped out there.
+        if abs(viewer.clock.rate - Self.openingRate) < 1 {
+            goLive()
+            setRate(1)
+        }
         viewer.customPose = nil
         viewer.scenicShot = nil
         viewer.scenicDrift = 0
@@ -314,8 +320,8 @@ final class AppModel: ObservableObject {
     // MARK: Sleep mode
 
     /// Settings > Sleep: close Settings, settle on the Saturn-looking-inward view, run time at 1×
-    /// (now / LIVE), start "Revelation of the Misty Planet" then continue the playlist, start a
-    /// 30-minute sleep timer (music fades, the device may auto-lock; the app does not call exit()),
+    /// (now / LIVE), start "Revelation of the Misty Planet" then continue the playlist, start the
+    /// persisted sleep timer (music fades, the device may auto-lock; the app does not call exit()),
     /// and show a short on-screen note.
     func startSleepMode(showMessage: Bool = true, holdMessage: Bool = false) {
         endTour(restoreControls: false)
@@ -343,7 +349,7 @@ final class AppModel: ObservableObject {
         } else {
             music.setEnabled(true)
         }
-        SleepTimer.shared.start(minutes: 30)
+        SleepTimer.shared.start()
         presentSleepMessage(show: showMessage, hold: holdMessage)
     }
 
@@ -422,7 +428,7 @@ final class AppModel: ObservableObject {
         sleepMessageVisible = true
         guard !hold else { return }
         sleepMessageTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.8)) { sleepMessageVisible = false }
         }
@@ -640,15 +646,52 @@ final class AppModel: ObservableObject {
             setOrbitDisplay(.none)
             showOrbitMenu = true
             return
+        case "orbitclose":
+            // Close-up of a Sun-centred (Earth) orbit curve, looking along the path
+            // far from the planet itself — this is where chords used to look polygonal.
+            viewing = true
+            showInfo = false
+            setOrbitDisplay(.solar)
+            mode = .heliocentric
+            viewer.mode = .heliocentric
+            let jd = viewer.clock.jd
+            let period = Catalog.periodDays(.earth, jd: jd) ?? 365.25
+            let p = Ephemeris.relativeToParent(.earth, jd: jd + period * 0.18)
+            let p2 = Ephemeris.relativeToParent(.earth, jd: jd + period * 0.18 + 0.01)
+            var tangent = p2 - p
+            if length(tangent) < 1 { tangent = V3(0, 1, 0) }
+            tangent = normalize(tangent)
+            let outward = normalize(p)
+            let cam = p + outward * 18_000 - tangent * 55_000
+            let look = p
+            let pose = CameraPose(position: cam, lookAt: look, up: V3(0, 0, 1))
+            seedOrbit(from: pose, focus: .sun)
+            setRate(1)
+            return
+        case "moonparent":
+            // Picker/tour arrival at Phobos with Mars clearly visible behind it.
+            viewing = true
+            showInfo = false
+            mode = .heliocentric
+            options.orbits = false
+            options.trails = false
+            let st = Ephemeris.state(jd: viewer.clock.jd)
+            let d = ViewerState.arrivalDistance(.phobos, viewSize: viewer.viewSize)
+            let pose = ScenicFraming.tourStopPose(id: .phobos, state: st, distanceKm: d)
+            seedOrbit(from: pose, focus: .phobos)
+            setRate(1)
+            showArrivalName(for: .phobos, hold: true)
+            return
         case "tourname":
+
             // Settled tour stop, UI hidden, arrival name held in the top leading corner.
-            startTour(course: [.scenic(.jupiter)])
+            startTour(course: [.scenic(.jupiter)], flyToFirst: false)
             viewing = true
             showArrivalName(for: .jupiter, hold: true)
             return
         case "tourmoon":
             // Tour stop of Io, framed with Jupiter visible behind it, name held, chrome hidden.
-            startTour(course: [.stop(.body(.io))])
+            startTour(course: [.stop(.body(.io))], flyToFirst: false)
             viewing = true
             showArrivalName(for: .io, hold: true)
             return
@@ -731,17 +774,24 @@ final class AppModel: ObservableObject {
         case "settings":
             applyOpeningView()
             viewing = false
-            SleepTimer.shared.minutes = 30
+            SleepTimer.shared.durationMinutes = 120
             showSettings = true
             return
+        case "tourhelix":
+            // Fixed tour opening: galactic helix, 1 month/s, Sun centred, chrome hidden.
+            startTour(course: [.helixOpening], flyToFirst: false)
+            viewing = true
+            showInfo = false
+            return
         case "touropen":
+
             // A settled tour frame centred on a planet (Jupiter), UI hidden. The live tour
             // shuffles this among every other body-centred shot; the screenshot pins one.
-            startTour(course: [.scenic(.jupiter)])
+            startTour(course: [.scenic(.jupiter)], flyToFirst: false)
             viewing = true
             return
         case "tour2":
-            startTour(course: [.scenic(.earthMars)])
+            startTour(course: [.scenic(.earthMars)], flyToFirst: false)
             viewing = true
             return
         case "tourfly":
@@ -761,10 +811,10 @@ final class AppModel: ObservableObject {
             // request them by starting a one-leg course when the body is allowed).
             let target: [String: TourStop] = ["tour0": .body(.sun), "tourjupiter": .body(.jupiter),
                                               "toursaturn": .body(.saturn), "tourbelt": .belt]
-            startTour(course: [.stop(target[name]!)])
+            startTour(course: [.stop(target[name]!)], flyToFirst: false)
             return
         case "topbar":
-            // Full chrome, including the new sleep button immediately leading of the orbit control.
+            // Full chrome, including the sleep button immediately trailing of the settings gear.
             applyLaunchComposition(.jupiter)
             viewing = false
             showInfo = false
