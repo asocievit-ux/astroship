@@ -204,16 +204,18 @@ public enum ScenicFraming {
         let sun = state[.sun]
         let pole = poleEcliptic(.saturn, state: state)
         let toSun = normalize(sun - saturn)
-        // Just above the ring plane, far enough that the rings are a wide ellipse and the Sun sits above.
-        let dist = 1.15e6 + 80_000 * drift   // ~8 Saturn-ring-radii; Saturn is medium in frame
+        let r = Catalog.body(.saturn).radiusKm
+        // Medium globe with a wide ring ellipse, a little sky above. From this close the Sun sits
+        // almost on Saturn in the sky; a three-quarter, slightly-above-the-rings view keeps the
+        // globe centred in the lower half and the rings reading as an ellipse.
+        let dist = distanceForWidthFill(radiusKm: r * 2.25, fill: 0.78) * (1 + 0.05 * drift)
         var right = cross(toSun, pole)
         if length(right) < 1e-8 { right = V3(1, 0, 0) }
         right = normalize(right)
         let above = normalize(pole - toSun * dot(pole, toSun))
-        // Camera slightly sunward of Saturn's "side", a little above the rings, looking at a point above Saturn
-        // so Saturn sits slightly below centre and the Sun + belt sit above it.
-        let cam = saturn - toSun * (dist * 0.15) + right * (dist * 0.85) + above * (dist * 0.22)
-        let look = saturn + toSun * 220_000 + above * 80_000
+        let face = normalize(-toSun * 0.20 + right * 0.90 + above * 0.38)
+        let cam = saturn + face * dist
+        let look = saturn - above * (r * 0.45)
         return CameraPose(position: cam, lookAt: look, up: above)
     }
 
@@ -265,25 +267,31 @@ public enum ScenicFraming {
         let sun = state[.sun]
         let r = Catalog.body(.earth).radiusKm
         let dist = distanceForWidthFill(radiusKm: r, fill: 0.50)
-        var up = mars - earth
-        if length(up) < 1e-8 { up = V3(0, 0, 1) }
-        up = normalize(up)
+        let upAxis = length(mars - earth) > 1e-8 ? normalize(mars - earth) : V3(0, 0, 1)
         let toSun = normalize(sun - earth)
-        var right = cross(up, toSun)
-        if length(right) < 1e-8 { right = V3(1, 0, 0) }
-        right = normalize(right)
-        up = normalize(cross(toSun, right))  // keep Mars roughly "up", then re-ortho
-        // Rebuild so Mars is up in the view and the Earth is well lit.
-        var forward = normalize(cross(right, up))          // from camera toward... we'll set cam = earth - forward*dist
-        if dot(forward, toSun) > 0 { forward = -forward } // see the lit face
-        // Recompute right/up so Mars is above: up should be the component of (mars-earth) ⟂ forward
-        let (rt, up2) = basis(forward: forward, hintUp: mars - earth)
-        _ = rt
-        let cam = earth - forward * dist
-        var pose = CameraPose(position: cam, lookAt: earth, up: up2)
-        pose = rolled(pose, milkyWay: .left)
-        // Rolling for the MW may tilt Mars off "above". Re-roll is a compromise; prefer MW-left as the user asked.
-        return pose
+        // Camera stays in the plane through Earth ⟂ Earth–Mars so Mars sits directly above.
+        // Among those headings, pick a lit face with the galactic centre on the left.
+        var x0 = toSun - upAxis * dot(toSun, upAxis)
+        if length(x0) < 1e-8 { x0 = V3(1, 0, 0) - upAxis * upAxis.x }
+        if length(x0) < 1e-8 { x0 = V3(0, 1, 0) }
+        x0 = normalize(x0)
+        let y0 = normalize(cross(upAxis, x0))
+        let gc = Frames.eqToEcl * Frames.equatorial(raDeg: 266.4051, decDeg: -28.9362)
+        var bestAng = 0.0, bestScore = -1e99
+        for i in 0..<36 {
+            let ang = Double(i) * (.pi / 36) - .pi / 2
+            let dir = x0 * cos(ang) + y0 * sin(ang)   // Earth → camera
+            if dot(dir, toSun) > 0.15 { continue }     // night side
+            let forward = -dir
+            let right = normalize(cross(forward, upAxis))
+            let lit = -dot(dir, toSun)
+            let left = -dot(gc, right)
+            let score = lit * 0.6 + left
+            if score > bestScore { bestScore = score; bestAng = ang }
+        }
+        let dir = x0 * cos(bestAng) + y0 * sin(bestAng)
+        let cam = earth + dir * dist
+        return CameraPose(position: cam, lookAt: earth, up: upAxis)
     }
 
     // MARK: Sun + comet (launch 9)
@@ -293,22 +301,19 @@ public enum ScenicFraming {
         let comets: [BodyID] = [.encke, .churyumov, .halley, .swiftTuttle, .haleBopp]
         let comet = comets.min(by: { length(state[$0] - sun) < length(state[$1] - sun) }) ?? .encke
         let p = state[comet]
-        let dist = 3.2 * Frames.au
-        // Look at the Sun; place the comet in the upper-left of the frame.
         var inward = normalize(p - sun)
         if length(inward) < 1e-8 { inward = V3(1, 0, 0) }
-        let upHint = V3(0, 0, 1)
-        var right = cross(inward, upHint)
+        // Close enough that the Sun glow dominates the frame; the nearest comet sits upper-left
+        // with its tail pointing away from the Sun, and the ecliptic/belt running diagonally.
+        let dist = 0.55 * Frames.au
+        var right = cross(inward, V3(0, 0, 1))
         if length(right) < 1e-8 { right = V3(0, 1, 0) }
         right = normalize(right)
         let up = normalize(cross(right, inward))
-        // Camera sits off the Sun–comet line so the comet is upper-left (negative right, positive up).
-        let cam = sun - inward * (dist * 0.15) + right * (dist * 0.96) + up * (dist * 0.22)
-        let look = sun
-        // Roll so the belt/ecliptic runs diagonally (lower-left to upper-right-ish) and the comet stays upper-left.
-        var pose = CameraPose(position: cam, lookAt: look, up: up)
-        pose = rolled(pose, milkyWay: .lowerRight)
-        return pose
+        let cam = sun - inward * (dist * 0.25) + right * (dist * 0.95) + up * (dist * 0.22)
+        let look = sun + inward * (0.08 * Frames.au) - right * (0.05 * Frames.au) + up * (0.04 * Frames.au)
+        let rolledUp = normalize(up + right * 0.45)
+        return CameraPose(position: cam, lookAt: look, up: rolledUp)
     }
 
     // MARK: Sun streak (tour)

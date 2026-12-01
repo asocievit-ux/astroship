@@ -40,6 +40,7 @@ final class ViewerState: @unchecked Sendable {
     private var _sleepFraming = false
     private var _customPose: CameraPose?
     private var _scenicShot: ScenicShot?
+    private var _scenicDrift = 0.0
     private var _fly: FlyTransition?
     private var _mode: FrameMode = .heliocentric
     private var _options = DisplayOptions()
@@ -62,6 +63,8 @@ final class ViewerState: @unchecked Sendable {
     var customPose: CameraPose? { get { locked { _customPose } } set { locked { _customPose = newValue } } }
     /// Launch composition: the renderer recomputes the pose each frame from the ephemeris.
     var scenicShot: ScenicShot? { get { locked { _scenicShot } } set { locked { _scenicShot = newValue } } }
+    /// 0...1 progress through a scenic shot's slow drift (used with scenicShot).
+    var scenicDrift: Double { get { locked { _scenicDrift } } set { locked { _scenicDrift = min(max(newValue, 0), 1) } } }
     var fly: FlyTransition? { get { locked { _fly } } set { locked { _fly = newValue } } }
     var mode: FrameMode { get { locked { _mode } } set { locked { _mode = newValue } } }
     var options: DisplayOptions { get { locked { _options } } set { locked { _options = newValue } } }

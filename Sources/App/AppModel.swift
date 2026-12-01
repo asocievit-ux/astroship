@@ -182,6 +182,7 @@ final class AppModel: ObservableObject {
     func clearLockedCamera() {
         viewer.sleepFraming = false
         viewer.scenicShot = nil
+        viewer.scenicDrift = 0
         viewer.customPose = nil
         viewer.fly = nil
     }
@@ -240,10 +241,16 @@ final class AppModel: ObservableObject {
         guard touring else { return }
         if let pose = viewer.customPose {
             seedOrbit(from: pose, focus: viewer.focus)
+        } else if let shot = viewer.scenicShot {
+            let st = Ephemeris.state(jd: viewer.clock.jd)
+            seedOrbit(from: ScenicFraming.pose(shot, state: st, drift: viewer.scenicDrift),
+                      focus: ScenicFraming.focus(of: shot))
         }
         tour.stop()
         touring = false
         viewer.customPose = nil
+        viewer.scenicShot = nil
+        viewer.scenicDrift = 0
         if let o = optionsBeforeTour { options = o; optionsBeforeTour = nil }
         if finished {
             applyOpeningView()
@@ -314,6 +321,7 @@ final class AppModel: ObservableObject {
                 seedOrbit(from: pose, focus: focus)
             }
             viewer.scenicShot = nil
+            viewer.scenicDrift = 0
             viewer.customPose = nil
         }
         releaseSleepFraming()

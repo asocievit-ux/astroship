@@ -98,6 +98,8 @@ final class TourDirector {
         flyTo = nil
         debugFlyHold = nil
         model?.viewer.customPose = nil
+        model?.viewer.scenicShot = nil
+        model?.viewer.scenicDrift = 0
     }
 
     /// For screenshots: start a fly between two legs and hold it at `progress` (0...1).
@@ -139,8 +141,12 @@ final class TourDirector {
         } else {
             flyFrom = nil
             flyTo = nil
-            apply(dest, focus: leg.focus)
-            if case .stop = leg { seedOrbit(dest, focus: leg.focus) }
+            if case .scenic(let shot) = leg {
+                applyScenic(shot, drift: 0)
+            } else {
+                apply(dest, focus: leg.focus)
+                if case .stop = leg { seedOrbit(dest, focus: leg.focus) }
+            }
         }
         yaw0 = model.viewer.yaw
     }
@@ -161,8 +167,12 @@ final class TourDirector {
             if u >= 1 {
                 flyFrom = nil
                 flyTo = nil
-                apply(b, focus: leg.focus)
-                if case .stop = leg { seedOrbit(b, focus: leg.focus) }
+                if case .scenic(let shot) = leg {
+                    applyScenic(shot, drift: 0)
+                } else {
+                    apply(b, focus: leg.focus)
+                    if case .stop = leg { seedOrbit(b, focus: leg.focus) }
+                }
                 yaw0 = model.viewer.yaw
             } else {
                 apply(TourFlight.interpolate(from: a, to: b, t: u), focus: leg.focus)
@@ -173,7 +183,7 @@ final class TourDirector {
             switch leg {
             case .scenic(let shot):
                 let drift = min(1, t / Self.stopSeconds)
-                apply(ScenicFraming.pose(shot, state: st, drift: drift), focus: ScenicFraming.focus(of: shot))
+                applyScenic(shot, drift: drift)
             case .stop(let s):
                 let ease = TourFlight.smooth(min(1, t / Self.stopSeconds))
                 model.viewer.yaw = yaw0 + 2 * .pi / 3 * ease
@@ -183,6 +193,8 @@ final class TourDirector {
                 let d = s.distanceKm * (1 - (1 - s.closeFactor) * k)
                 model.viewer.distanceKm = max(d, ViewerState.minDistance(s.focus) * 1.2)
                 model.viewer.customPose = nil
+                model.viewer.scenicShot = nil
+                model.viewer.scenicDrift = 0
             }
         }
 
@@ -227,6 +239,9 @@ final class TourDirector {
     private func currentPose(state: EphemerisState) -> CameraPose? {
         guard let model else { return nil }
         if let p = model.viewer.customPose { return p }
+        if let shot = model.viewer.scenicShot {
+            return ScenicFraming.pose(shot, state: state, drift: model.viewer.scenicDrift)
+        }
         // Reconstruct from the orbit camera.
         let focus = state[model.viewer.focus]
         let yaw = model.viewer.yaw, pitch = model.viewer.pitch, d = model.viewer.distanceKm
@@ -240,7 +255,21 @@ final class TourDirector {
         model.viewer.focus = focus
         model.focus = focus
         model.viewer.fly = nil
+        model.viewer.scenicShot = nil
+        model.viewer.scenicDrift = 0
         model.viewer.customPose = pose
+    }
+
+    /// Settled cinematic shot: let the renderer recompute the pose from the ephemeris each
+    /// frame (same path as launch compositions), with a slow drift over the minute.
+    private func applyScenic(_ shot: ScenicShot, drift: Double) {
+        guard let model else { return }
+        model.viewer.focus = ScenicFraming.focus(of: shot)
+        model.focus = model.viewer.focus
+        model.viewer.fly = nil
+        model.viewer.customPose = nil
+        model.viewer.scenicShot = shot
+        model.viewer.scenicDrift = drift
     }
 
     private func seedOrbit(_ pose: CameraPose, focus: BodyID) {
