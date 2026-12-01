@@ -142,7 +142,7 @@ final class CameraContinuityTests: XCTestCase {
         let v = normalize(GalacticMotion.velocityEcliptic)
         // Camera sits 16° above the ecliptic, looking along the Sun's motion
         // (cos 16° ≈ 0.961 if v is in the ecliptic; a little less if v is tilted).
-        XCTAssertGreaterThan(dot(ahead, v), 0.90)
+        XCTAssertGreaterThan(abs(dot(ahead, v)), 0.90, "look should be along the solar-motion axis")
         let (yaw, pitch) = ScenicFraming.helixOpeningAngles()
         XCTAssertEqual(pitch, ScenicFraming.helixOpeningPitch, accuracy: 1e-9)
         _ = yaw

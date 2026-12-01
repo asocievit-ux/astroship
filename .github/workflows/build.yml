@@ -57,7 +57,9 @@ jobs:
       - name: AstroCore unit tests
         run: |
           set -o pipefail
-          swift test 2>&1 | tail -80
+          swift test 2>&1 | tee "$RUNNER_TEMP/swift-test.log" | tail -40
+          echo "---- test failures ----"
+          grep -E "error:|XCTAssert| failed \(|failed at |with [1-9] failure" "$RUNNER_TEMP/swift-test.log" || true
       - name: Generate project
         run: brew install xcodegen && xcodegen generate
       - name: Build for simulator
