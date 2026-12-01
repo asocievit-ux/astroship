@@ -186,10 +186,13 @@ final class AppModel: ObservableObject {
         let shot = pool.randomElement()!
         d.set(shot.rawValue, forKey: "launch.lastShot")
         applyLaunchComposition(shot)
+        // Same subtle top-leading name as a tour/picker arrival; chrome stays hidden.
+        showArrivalName(for: ScenicFraming.focus(of: shot), visibleFor: 5)
     }
 
     /// 2nd+ launch (and launch screenshots): the named composition at 1× LIVE, chrome hidden
-    /// until the first tap — same as the first-launch galactic overview.
+    /// until the first tap — same as the first-launch galactic overview. The featured body's
+    /// name is shown by `applyRandomLaunch` (not by this method, so screenshot backgrounds stay clean).
     func applyLaunchComposition(_ shot: ScenicShot) {
         clearLockedCamera()
         mode = .heliocentric
@@ -454,13 +457,15 @@ final class AppModel: ObservableObject {
     }
 
     /// Brief, soft body name in the top leading corner on arrival. `hold` keeps it for screenshots.
+    /// `visibleFor` is how long it stays up (tour default 3.2 s; 2nd+ launch uses 5 s).
     /// `dismissInfoAfter` also hides the info card that many seconds after arrival (picker flights).
-    func showArrivalName(for id: BodyID, hold: Bool = false, dismissInfoAfter: Double? = nil) {
+    func showArrivalName(for id: BodyID, hold: Bool = false, visibleFor: Double? = nil,
+                         dismissInfoAfter: Double? = nil) {
         arrivalNameTask?.cancel()
         arrivalName = id.localizedName
         withAnimation(.easeIn(duration: 0.7)) { arrivalNameVisible = true }
         guard !hold else { return }
-        let wait = dismissInfoAfter ?? 3.2
+        let wait = dismissInfoAfter ?? visibleFor ?? 3.2
         arrivalNameTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(max(wait, 0.2) * 1_000_000_000))
             guard !Task.isCancelled else { return }
@@ -742,6 +747,13 @@ final class AppModel: ObservableObject {
             applyLaunchComposition(.jupiter)
             viewing = false
             setRate(86_400)   // not LIVE, so the red LIVE button reads as an action
+            return
+        case "launchname":
+            // 2nd+ launch composition, chrome hidden, featured body name held top-leading.
+            applyLaunchComposition(.jupiter)
+            showArrivalName(for: .jupiter, hold: true, visibleFor: 5)
+            viewing = true
+            showInfo = false
             return
         case "launch1": applyLaunchComposition(.saturnSunBand); return
         case "launch2": applyLaunchComposition(.saturnMoonClose); return
