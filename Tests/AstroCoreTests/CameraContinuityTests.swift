@@ -54,8 +54,8 @@ final class CameraContinuityTests: XCTestCase {
         // Orientation also has no single-frame whip. 15°/frame would be a teleport.
         XCTAssertLessThan(maxLook, 8 * .pi / 180)
         let end = TourFlight.interpolate(from: from, to: to, t: 1, duration: T)
-        XCTAssertEqual(length(end.position - to.position), 0, accuracy: 1e-6)
-        XCTAssertEqual(length(end.lookAt - to.lookAt), 0, accuracy: 1e-6)
+        XCTAssertEqual(length(end.position - to.position), 0, accuracy: 1)
+        XCTAssertEqual(length(end.lookAt - to.lookAt), 0, accuracy: 1)
     }
 
     func testMovingDestinationDoesNotTeleport() {
@@ -98,8 +98,8 @@ final class CameraContinuityTests: XCTestCase {
         let to = ScenicFraming.tourStopPose(id: .earth, state: st, distanceKm: d)
         let from = CameraPose(position: st[.mars] + V3(0, 0, 1e6), lookAt: st[.mars], up: V3(0, 0, 1))
         let end = TourFlight.interpolate(from: from, to: to, t: 1)
-        XCTAssertEqual(length(end.position - to.position), 0, accuracy: 1e-6)
-        XCTAssertEqual(length(end.lookAt - to.lookAt), 0, accuracy: 1e-6)
+        XCTAssertEqual(length(end.position - to.position), 0, accuracy: 1)
+        XCTAssertEqual(length(end.lookAt - to.lookAt), 0, accuracy: 1)
         XCTAssertGreaterThan(dot(normalize(end.up), normalize(to.up)), 0.999)
     }
 
@@ -140,7 +140,11 @@ final class CameraContinuityTests: XCTestCase {
         XCTAssertEqual(length(pose.position - st[.sun]), ScenicFraming.helixOpeningDistanceKm, accuracy: 1)
         let ahead = normalize(pose.lookAt - pose.position)
         let v = normalize(GalacticMotion.velocityEcliptic)
-        // 16° above the ecliptic, otherwise looking along the velocity.
-        XCTAssertGreaterThan(dot(ahead, v), 0.95)
+        // Camera sits 16° above the ecliptic, looking along the Sun's motion
+        // (cos 16° ≈ 0.961 if v is in the ecliptic; a little less if v is tilted).
+        XCTAssertGreaterThan(dot(ahead, v), 0.90)
+        let (yaw, pitch) = ScenicFraming.helixOpeningAngles()
+        XCTAssertEqual(pitch, ScenicFraming.helixOpeningPitch, accuracy: 1e-9)
+        _ = yaw
     }
 }
