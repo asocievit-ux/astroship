@@ -145,7 +145,7 @@ struct CreditsView: View {
                 Galaxy map: procedural illustration.
                 UFO-mode visuals are procedural reconstructions inspired by public-domain NASA
                 photographs (used as visual references, not bundled pixels): Viking 1 1976
-                frame 035A72 (Cydonia / Face on Mars); SDO AIA 171 (solar limb / siphon look);
+                frame 035A72 (Cydonia / Face on Mars, derived height map); SDO AIA 171 (solar limb / siphon look);
                 SOHO LASCO and STEREO (near-Sun objects); STS-88 / ISS imagery (Black Knight
                 foil, Earth-orbit lights); Cassini (Saturn rings). See docs/licenses.md.
                 """)

@@ -835,7 +835,11 @@ final class AppModel: ObservableObject {
             viewing = false
             SleepTimer.shared.durationMinutes = 30
             ufoMode = false
-            showSettings = true
+            // Present after the first layout pass — setting the sheet flag during
+            // init/seed can leave a black iPhone frame with no sheet.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                self?.showSettings = true
+            }
             return
         case "ufo", "ufomars", "ufoearth", "ufosaturn", "ufophobos", "ufomoon",
              "ufoumuamua", "ufoapollo", "ufosts75", "ufoiss", "ufotictac",
@@ -848,7 +852,7 @@ final class AppModel: ObservableObject {
                 "ufowow": .wow, "ufotabby": .tabby
             ]
             let spot = map[name]!
-            viewing = name != "ufo"
+            viewing = true
             showInfo = name == "ufo" ? false : false
             ufoMode = true
             setOrbitDisplay(.none)
@@ -856,13 +860,15 @@ final class AppModel: ObservableObject {
             focus = spot.focus
             selectedUFO = .spot(spot)
             showArrivalName(text: spot.localizedName, hold: true)
-            setRate(1)
+            setRate(0)
             return
         case "ufospots":
             applyOpeningView()
             viewing = false
             ufoMode = true
-            showPicker = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                self?.showPicker = true
+            }
             return
         case "ufoinfo":
             // Observed anomaly: close framing, info card (what / when / official), bars on.
@@ -874,7 +880,7 @@ final class AppModel: ObservableObject {
             focus = UFOSpot.ticTac.focus
             selectedUFO = .spot(.ticTac)
             showArrivalName(text: UFOSpot.ticTac.localizedName, hold: true)
-            setRate(1)
+            setRate(0)
             return
         case "ufoview":
             // First-person rider camera along a moving craft, with a clear exit control.
@@ -888,7 +894,7 @@ final class AppModel: ObservableObject {
             viewer.beginUFOView()
             ufoViewing = true
             showArrivalName(text: UFOSpot.ticTac.localizedName, hold: true)
-            setRate(1)
+            setRate(0)
             return
         case "touropen":
             // A settled tour frame centred on a planet (Jupiter), UI hidden. The live tour

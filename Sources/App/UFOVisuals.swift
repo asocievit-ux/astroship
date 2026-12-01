@@ -2,6 +2,7 @@ import Foundation
 import SceneKit
 import simd
 import UIKit
+import CoreGraphics
 import AstroCore
 
 /// Procedural meshes and PBR materials for UFO-mode objects. Textures live in Resources/Textures
@@ -27,36 +28,37 @@ enum UFOVisuals {
 
     // MARK: Sun siphon
 
-    /// Matte, almost-black sphere with a soft gold-tinged halo, like a silhouette against the corona.
+    /// Dark sphere with a soft, slightly irregular silhouette — not a hard vector disc.
     static func siphonSphere() -> SCNNode {
         let n = SCNNode()
-        let s = SCNSphere(radius: 1)
+        let s = SCNSphere(radius: 0.96)
         s.segmentCount = 96
         let body = SCNNode(geometry: s)
         let mat = SCNMaterial()
         mat.lightingModel = .physicallyBased
-        mat.diffuse.contents = UIColor(white: 0.02, alpha: 1)
-        mat.roughness.contents = 0.92
-        mat.metalness.contents = 0.04
-        mat.emission.contents = UIColor(red: 0.06, green: 0.03, blue: 0.0, alpha: 1)
-        mat.emission.intensity = 0.08
+        mat.diffuse.contents = UIColor(red: 0.03, green: 0.02, blue: 0.01, alpha: 1)
+        mat.roughness.contents = 0.96
+        mat.metalness.contents = 0.02
+        mat.emission.contents = UIColor(red: 0.04, green: 0.02, blue: 0.0, alpha: 1)
+        mat.emission.intensity = 0.06
         s.firstMaterial = mat
         n.addChildNode(body)
-        // Soft limb: a slightly larger dark shell, additive gold only at a glancing rim.
-        let halo = SCNSphere(radius: 1.045)
-        halo.segmentCount = 72
-        let h = SCNNode(geometry: halo)
-        let hm = SCNMaterial()
-        hm.lightingModel = .constant
-        hm.diffuse.contents = UIColor.clear
-        hm.emission.contents = UIColor(red: 0.85, green: 0.62, blue: 0.12, alpha: 1)
-        hm.transparent.contents = UIColor(white: 0, alpha: 0.88)
-        hm.transparency = 0.88
-        hm.blendMode = .add
-        hm.writesToDepthBuffer = false
-        halo.firstMaterial = hm
-        h.renderingOrder = 20
-        n.addChildNode(h)
+        // Soft feathered edge (billboard), slightly larger than the core.
+        let card = SCNPlane(width: 2.18, height: 2.18)
+        let cm = SCNMaterial()
+        cm.lightingModel = .constant
+        cm.diffuse.contents = tex("ufo_siphon_soft.png") ?? UIColor(white: 0, alpha: 0.7)
+        cm.emission.contents = UIColor(red: 0.05, green: 0.03, blue: 0.01, alpha: 1)
+        cm.emission.intensity = 0.15
+        cm.transparent.contents = tex("ufo_siphon_soft.png")
+        cm.writesToDepthBuffer = false
+        cm.readsFromDepthBuffer = true
+        cm.isDoubleSided = true
+        card.firstMaterial = cm
+        let soft = SCNNode(geometry: card)
+        soft.constraints = [SCNBillboardConstraint()]
+        soft.renderingOrder = 19
+        n.addChildNode(soft)
         return n
     }
 
@@ -87,29 +89,100 @@ enum UFOVisuals {
         let coreN = SCNNode(geometry: core)
         coreN.renderingOrder = 21
         root.addChildNode(coreN)
+        // Animated plasma: a scrolling gold streak along the tether.
+        let flowG = tube(along: path, radius: 0.007, radial: 6)
+        let fm = SCNMaterial()
+        fm.lightingModel = .constant
+        fm.emission.contents = tex("ufo_sdo_flow.png") ?? UIColor(red: 1, green: 0.78, blue: 0.25, alpha: 1)
+        fm.emission.intensity = 1.15
+        fm.diffuse.contents = UIColor.clear
+        fm.transparent.contents = tex("ufo_sdo_flow.png")
+        fm.blendMode = .add
+        fm.writesToDepthBuffer = false
+        fm.emission.wrapS = .repeat
+        fm.emission.wrapT = .repeat
+        fm.transparent.wrapS = .repeat
+        fm.transparent.wrapT = .repeat
+        flowG.firstMaterial = fm
+        let flowN = SCNNode(geometry: flowG)
+        flowN.name = "flow"
+        flowN.renderingOrder = 22
+        root.addChildNode(flowN)
         return root
     }
 
     // MARK: Face on Mars (Viking-like eroded mesa)
 
-    /// A height-mapped relief, ~20 × 24 km, of an eroded mesa with shadowed sockets, a nose
-    /// ridge and a mouth that appear under low sun — blended to zero at the edges.
-    static func cydoniaRelief() -> SCNNode {
-        // ~8 × 10 km patch around the ~3 × 4 km mesa so the rectangular mesh edge
-        // stays out of a close Viking-like crop.
-        let wKm: Double = 8, hKm: Double = 10
-        let geom = heightMesh(width: Float(wKm / SolarRenderer.unitKm),
-                              depth: Float(hKm / SolarRenderer.unitKm),
-                              segX: 120, segZ: 148) { u, v in
-            cydoniaHeight(u: u, v: v) / SolarRenderer.unitKm
+    /// Viking 035A72-derived height terrain in a local Y-up frame: +X is photo-east
+    /// (right), +Z is photo-south (down the image), +Y is height, origin at the Face.
+    /// Edges taper to zero so the patch blends into the surrounding globe.
+    static func cydoniaTerrain() -> SCNNode {
+        let widthKm = 17.4, depthKm = 12.8, maxH = 0.50
+        // Face centre in the 1024×756 source (see tools / generated ufo_cydonia_h8.png).
+        let faceU = 557.5 / 1024.0, faceV = 304.0 / 756.0
+        let heights = grayImage("ufo_cydonia_h8.png")
+        let geom = heightMesh(width: Float(widthKm / SolarRenderer.unitKm),
+                              depth: Float(depthKm / SolarRenderer.unitKm),
+                              segX: 220, segZ: 162) { u, v in
+            // v = 0 is the -Z edge (photo north / top of the image).
+            let imgV = v
+            let h: Double
+            if let heights, !heights.px.isEmpty {
+                h = heights.sample(u: u, v: imgV) * maxH
+            } else {
+                h = cydoniaHeight(u: u, v: 1 - v)
+            }
+            return h / SolarRenderer.unitKm
         }
         let n = SCNNode(geometry: geom)
+        // Shift so the Face sits at the local origin (parent is placed at Cydonia).
+        n.simdPosition = SIMD3<Float>(
+            Float((0.5 - faceU) * widthKm / SolarRenderer.unitKm),
+            0,
+            Float((0.5 - faceV) * depthKm / SolarRenderer.unitKm)
+        )
         let mat = pbr(albedo: tex("ufo_mars_soil.jpg") ?? UIColor(red: 0.62, green: 0.36, blue: 0.22, alpha: 1),
-                      roughness: 0.86, metalness: 0.0,
-                      emit: UIColor(red: 0.30, green: 0.14, blue: 0.07, alpha: 1), emitInt: 0.08)
+                      roughness: 0.90, metalness: 0.0,
+                      emit: UIColor(red: 0.22, green: 0.12, blue: 0.06, alpha: 1), emitInt: 0.04)
         mat.isDoubleSided = false
         geom.firstMaterial = mat
         return n
+    }
+
+    /// 8-bit grey height / texture sampler.
+    struct GrayImage {
+        var px: [UInt8]
+        var w: Int
+        var h: Int
+        func sample(u: Double, v: Double) -> Double {
+            guard w > 1, h > 1, !px.isEmpty else { return 0 }
+            let x = min(max(u, 0), 1) * Double(w - 1)
+            let y = min(max(v, 0), 1) * Double(h - 1)
+            let x0 = Int(x), y0 = Int(y)
+            let x1 = min(x0 + 1, w - 1), y1 = min(y0 + 1, h - 1)
+            let fx = x - Double(x0), fy = y - Double(y0)
+            func at(_ i: Int, _ j: Int) -> Double { Double(px[j * w + i]) / 255.0 }
+            let a = at(x0, y0) * (1 - fx) + at(x1, y0) * fx
+            let b = at(x0, y1) * (1 - fx) + at(x1, y1) * fx
+            return a * (1 - fy) + b * fy
+        }
+    }
+
+    static func grayImage(_ name: String) -> GrayImage? {
+        guard let img = tex(name), let cg = img.cgImage else { return nil }
+        let w = cg.width, h = cg.height
+        var px = [UInt8](repeating: 0, count: w * h)
+        px.withUnsafeMutableBytes { raw in
+            guard let ctx = CGContext(data: raw.baseAddress, width: w, height: h,
+                                      bitsPerComponent: 8, bytesPerRow: w,
+                                      space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
+            // UIKit/UIImage is +Y up; we want v=0 at the top of the file, so flip.
+            ctx.translateBy(x: 0, y: CGFloat(h))
+            ctx.scaleBy(x: 1, y: -1)
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        }
+        return GrayImage(px: px, w: w, h: h)
     }
 
     /// Pyramidal / sphinx landforms: irregular hills, not clean geometry primitives.

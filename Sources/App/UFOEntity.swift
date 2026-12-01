@@ -92,7 +92,7 @@ extension UFOSpots {
             case .sts75: return 0.08
             case .issLights: return 0.05
             case .phoenix: return 0.06
-            case .sunAnomalies: return Catalog.body(.sun).radiusKm * 0.26
+            case .sunAnomalies: return Catalog.body(.sun).radiusKm * 0.0393
             case .cydonia: return 12
             case .moonBase: return 0.4
             case .phobosMonolith: return 0.05
@@ -141,25 +141,32 @@ extension UFOSpots {
         let yaw = index == 0 ? 0.16 : -0.40
         let pitch = index == 0 ? 0.42 : 0.28
         let camDir = normalize(V3(cos(pitch) * cos(yaw), cos(pitch) * sin(yaw), sin(pitch)))
-        // Close enough that the sphere fills the lower-left like the SDO crop, but far
-        // enough that the limb, the tube and the granulated surface stay in frame.
-        let cam = sun + camDir * (sunR * (index == 0 ? 1.95 : 2.20))
+        // Tight limb crop: from 1.32 R the sun subtends ~49°, so the frame is a
+        // curved bright limb, not a full disc. The silhouette condition is
+        // limbDir·toCam = 1/k. Sphere is ~40% of an iPhone-portrait width (fovY 50°).
+        let k = index == 0 ? 1.32 : 1.40
+        let cam = sun + camDir * (sunR * k)
         let toCam = normalize(cam - sun)
         var right = cross(toCam, V3(0, 0, 1))
         if length(right) < 1e-8 { right = V3(1, 0, 0) }
         right = normalize(right)
         let camUp = normalize(cross(right, toCam))
-        // Bright rim runs diagonally; contact sits upper-right of the dark sphere.
-        let az = index == 0 ? 0.20 : -0.22
-        let limbDir = normalize(toCam * 0.80 + right * az + camUp * 0.16)
+        let mu = 1 / k
+        let smu = (1 - mu * mu).squareRoot()
+        let sign: Double = index == 0 ? 1 : -1
+        var inP = right * (0.78 * sign) + camUp * 0.62
+        inP = normalize(inP)
+        let limbDir = normalize(toCam * mu + inP * smu)
         let attach = sun + limbDir * sunR
-        let sphereR = sunR * (index == 0 ? 0.26 : 0.18)
-        // Sphere lower-left, overlapping the limb, barely in front — not covering the tube.
-        let sphere = attach - right * (sphereR * 1.08) - camUp * (sphereR * 0.98) + toCam * (sphereR * 0.10)
+        // Solved so the dark sphere sits in the lower-left, overlapping the limb,
+        // at ~40 % of the iPhone width, just outside the photosphere.
+        let sphereR = sunR * (index == 0 ? 0.03930 : 0.032)
+        let sphere = sun + right * (sunR * 0.24582 * sign) + camUp * (sunR * 0.16694)
+            + toCam * (sunR * 0.95977)
         let toAttach = attach - sphere
-        // Start the tube on the outward rim so it is a clear run onto the photosphere.
         let tubeFrom = sphere + normalize(toAttach) * (sphereR * 1.02)
-        let look = tubeFrom * 0.40 + attach * 0.60
+        let look = sun + right * (sunR * 0.41528 * sign) + camUp * (sunR * 0.31982)
+            + toCam * (sunR * 0.83055)
         return SiphonLayout(sphere: sphere, attach: attach, camera: cam, up: camUp,
                             lookAt: look, sphereRadiusKm: sphereR, tubeFrom: tubeFrom)
     }

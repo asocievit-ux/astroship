@@ -745,7 +745,7 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         let sun = containers[BodyID.sun.rawValue]
         let r = Float(Catalog.body(.sun).radiusKm / Self.unitKm)
         let sphere = SCNSphere(radius: CGFloat(r * 1.002))
-        sphere.segmentCount = 64
+        sphere.segmentCount = 192
         let mat = SCNMaterial()
         mat.lightingModel = .constant
         mat.diffuse.contents = Geo.texture("ufo_sdo_aia171.jpg")
@@ -753,6 +753,15 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         mat.diffuse.minificationFilter = .linear
         mat.diffuse.magnificationFilter = .linear
         mat.transparency = 1
+        // View-space limb brightening (AIA 171-style rim), not a baked equator texture.
+        mat.shaderModifiers = [
+            .surface: """
+            #pragma body
+            float ndv = clamp(dot(_surface.normal, _surface.view), 0.0, 1.0);
+            float rim = pow(1.0 - ndv, 2.6);
+            _surface.emission = _surface.emission + float4(1.15, 0.82, 0.22, 1.0) * rim * 1.6;
+            """
+        ]
         sphere.firstMaterial = mat
         sdoOverlay = SCNNode(geometry: sphere)
         sdoOverlay.renderingOrder = 8
@@ -761,7 +770,7 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         sun.addChildNode(sdoOverlay)
 
         let limb = SCNSphere(radius: CGFloat(r * 1.006))
-        limb.segmentCount = 48
+        limb.segmentCount = 96
         let lm = SCNMaterial()
         lm.lightingModel = .constant
         lm.diffuse.contents = UIColor.clear

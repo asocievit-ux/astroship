@@ -151,6 +151,41 @@ final class UFOField {
         placeMoonApollo(now: now, focusKm: focusKm, cameraKm: cameraKm, st: st, pinned: pinned, demo: demo)
         placeSky(now: now, pinned: pinned, demo: demo)
         publishTracks(now: now, focusKm: focusKm, cameraKm: cameraKm, st: st)
+        animateSiphonFlow(now: now)
+        orientCydonia(st: st)
+    }
+
+
+    private func animateSiphonFlow(now: CFTimeInterval) {
+        let phase = CGFloat((-now * 0.28).truncatingRemainder(dividingBy: 1))
+        let xform = SCNMatrix4MakeTranslation(0, phase, 0)
+        for s in siphons {
+            if let flow = s.beam.childNode(withName: "flow", recursively: true),
+               let m = flow.geometry?.firstMaterial {
+                m.emission.contentsTransform = xform
+                m.transparent.contentsTransform = xform
+            }
+        }
+    }
+
+    /// Yaw the Cydonia patch so the Viking "west" scarp (photo left, local -X) faces the sun.
+    private func orientCydonia(st: EphemerisState) {
+        guard let spin = cydoniaRoot.childNode(withName: "cydoniaSpin", recursively: false) else { return }
+        let p = UFOSpots.localSurface(id: .mars, lat: 40.75, lonEast: -9.46, altitude: 0)
+        let nrm = UFOSpots.outwardNormal(id: .mars, local: p)
+        // Sun in the body-fixed frame (this node is already under Mars' orient node).
+        let R = Ephemeris.orientation(.mars, state: st)
+        let sunB = R.transposed * (st[.sun] - st[.mars])
+        var sunH = sunB - nrm * dot(sunB, nrm)
+        if length(sunH) < 1e-8 { sunH = V3(1, 0, 0) } else { sunH = normalize(sunH) }
+        // local +X = photo east = -sunH (scarp on the left faces the sun).
+        let x = normalize(-sunH)
+        var z = cross(x, nrm) // local +Z should be photo-south
+        if length(z) < 1e-8 { z = V3(0, 1, 0) }
+        z = normalize(z)
+        let y = nrm
+        let e = bodyDir(x), n = bodyDir(y), s = bodyDir(z)
+        spin.simdOrientation = simd_quatf(simd_float3x3(e, n, s))
     }
 
     private func setSurfacesVisible(_ on: Bool) {
@@ -325,29 +360,25 @@ final class UFOField {
 
     private func makeCydonia() -> SCNNode {
         let root = SCNNode()
-        let face = UFOVisuals.cydoniaRelief()
+        // Local Y-up terrain (photo-east = +X, photo-south = +Z) sits at the Face
+        // and is yawed each frame so the 1976 western scarp faces the sun.
         let p = UFOSpots.localSurface(id: .mars, lat: 40.75, lonEast: -9.46, altitude: 0)
         let nrm = UFOSpots.outwardNormal(id: .mars, local: p)
-        face.simdPosition = bodyPos(p)
-        face.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: bodyDir(nrm))
-        root.addChildNode(face)
-
-        // D&M and companion pyramids as irregular hills, not clean primitives.
-        let dandm: [(Double, Double, Float)] = [(40.62, -9.72, 0.0048), (40.58, -9.58, 0.0032), (40.66, -9.82, 0.0026)]
-        for (lat, lon, sc) in dandm {
-            let node = UFOVisuals.cydoniaLandform(kind: .pyramid(scale: sc))
-            let lp = UFOSpots.localSurface(id: .mars, lat: lat, lonEast: lon, altitude: 0)
-            let ln = UFOSpots.outwardNormal(id: .mars, local: lp)
-            node.simdPosition = bodyPos(lp)
-            node.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: bodyDir(ln))
-            root.addChildNode(node)
-        }
-        let sphN = UFOVisuals.cydoniaLandform(kind: .ridge(scale: 0.0022))
-        let sp = UFOSpots.localSurface(id: .mars, lat: 40.76, lonEast: -9.35, altitude: 0)
-        let sn = UFOSpots.outwardNormal(id: .mars, local: sp)
-        sphN.simdPosition = bodyPos(sp)
-        sphN.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: bodyDir(sn))
-        root.addChildNode(sphN)
+        let spin = SCNNode()
+        spin.name = "cydoniaSpin"
+        spin.simdPosition = bodyPos(p)
+        let zhat = V3(0, 0, 1) // body north
+        var eastV = cross(zhat, nrm)
+        if length(eastV) < 1e-8 { eastV = V3(1, 0, 0) }
+        eastV = normalize(eastV)
+        let southV = normalize(cross(eastV, nrm)) // or -north
+        // Map local (1,0,0)->east, (0,1,0)->normal, (0,0,1)->south
+        let e = bodyDir(eastV), n = bodyDir(nrm), s = bodyDir(southV)
+        let m = simd_float3x3(e, n, s)
+        spin.simdOrientation = simd_quatf(m)
+        let terrain = UFOVisuals.cydoniaTerrain()
+        spin.addChildNode(terrain)
+        root.addChildNode(spin)
         return root
     }
 
@@ -713,7 +744,7 @@ final class UFOField {
             if dlen > 1e-8 {
                 s.beam.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: dirS / dlen)
             }
-            let thick = max(sphereR * 0.016, 1_200) / SolarRenderer.unitKm
+            let thick = (sphereR * 2.6) / SolarRenderer.unitKm  // visible tube ~6% of the sphere diameter
             s.beam.simdScale = SIMD3<Float>(Float(thick), Float(max(len, 1e-6)), Float(thick))
             siphons[i] = s
         }

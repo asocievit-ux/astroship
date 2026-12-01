@@ -50,7 +50,7 @@ enum UFOSpots {
             return surfacePose(id: .moon, lat: -15.0, lonEast: 178.0, altitude: 1.8, state: st,
                                oblique: true)
         case .phobosMonolith:
-            return surfacePose(id: .phobos, lat: 7.4, lonEast: -159.6, altitude: 0.40, state: st,
+            return surfacePose(id: .phobos, lat: 7.4, lonEast: -159.6, altitude: 0.22, state: st,
                                oblique: true)
         case .apollo:
             return clusterPose(center: apolloCenter(now: now, st: st, pinned: pinned),
@@ -63,7 +63,8 @@ enum UFOSpots {
             if length(side) < 1e-8 { side = cross(sep, V3(0, 0, 1)) }
             if length(side) < 1e-8 { side = V3(1, 0, 0) }
             side = normalize(side)
-            let cam = p + normalize(sep) * 0.04 + side * 0.14 + normalize(st[.sun] - p) * 0.04
+            // Sit just outside the object, Earth filling the background, sun glinting on the foil.
+            let cam = p + normalize(sep) * 0.08 + side * 0.10 + normalize(st[.sun] - p) * 0.05
             return CameraPose(position: cam, lookAt: p, up: V3(0, 0, 1))
         case .saturnObject:
             let p = saturnObject(now: now, st: st)
@@ -86,7 +87,7 @@ enum UFOSpots {
             return clusterPose(center: c, focus: st[.earth], sun: st[.sun], distance: 12, side: 4)
         case .ticTac:
             let p = ticTac(now: now, st: st, pinned: pinned)
-            return clusterPose(center: p, focus: st[.earth], sun: st[.sun], distance: 0.08, side: 0.03)
+            return clusterPose(center: p, focus: st[.earth], sun: st[.sun], distance: 0.11, side: 0.04)
         case .phoenix:
             let c = phoenixCenter(now: now, st: st, pinned: pinned)
             return clusterPose(center: c, focus: st[.earth], sun: st[.sun], distance: 4, side: 1.4)
@@ -185,7 +186,10 @@ enum UFOSpots {
         let R = Ephemeris.orientation(.earth, state: st)
         let a = Catalog.body(.earth).radiusKm + 1_800
         let th = pinned ? 0.7 : now * 0.11
-        return earth + R * V3(cos(th) * a, sin(th) * a * 0.4, sin(th * 0.7) * a * 0.55)
+        // Keep a circular altitude so the camera is never driven into the Earth.
+        var off = V3(cos(th), sin(th) * 0.4, sin(th * 0.7) * 0.55)
+        off = normalize(off) * a
+        return earth + R * off
     }
 
     static func apolloCenter(now: CFTimeInterval, st: EphemerisState, pinned: Bool) -> V3 {
@@ -252,8 +256,9 @@ enum UFOSpots {
         if oblique {
             var sunH = sunDir - n * dot(sunDir, n)
             if length(sunH) < 1e-8 { sunH = R * V3(1, 0, 0) } else { sunH = normalize(sunH) }
-            // ~28° elevation, looking across the sun-lit side (low sun, long shadows).
-            view = normalize(-sunH * 0.88 + n * 0.48)
+            // ~50° elevation (~40° from nadir) on the sunlit side — close enough to
+            // read a small landform, high enough not to look over a tiny moon's horizon.
+            view = normalize(-sunH * 0.55 + n * 0.84)
         } else if dot(n, sunDir) > 0.05 {
             view = normalize(n * 0.92 + sunDir * 0.18)
         } else {
@@ -264,7 +269,8 @@ enum UFOSpots {
         return CameraPose(position: cam, lookAt: p + n * 0.04, up: up)
     }
 
-    /// Low-sun oblique close-up of the Cydonia mesa, Viking 035A72-like.
+    /// Nearly-overhead, slightly sunward oblique — Viking 035A72-like. Low sun is
+    /// at the side of the frame so the sockets, nose and mouth read from shadows.
     private static func cydoniaPose(state st: EphemerisState) -> CameraPose {
         let R = Ephemeris.orientation(.mars, state: st)
         let local = localSurface(id: .mars, lat: 40.75, lonEast: -9.46, altitude: 0)
@@ -280,14 +286,14 @@ enum UFOSpots {
         } else {
             sunH = normalize(sunH)
         }
-        var east = cross(n, sunH)
-        if length(east) < 1e-8 { east = V3(1, 0, 0) }
-        east = normalize(east)
-        // ~24° above the tangent plane, 11 km out, slight side offset so the mesa
-        // fills the frame and the sockets catch a long shadow.
-        let view = normalize(-sunH * 0.90 + n * 0.40 + east * 0.12)
-        let cam = p + view * 11.0
-        return CameraPose(position: cam, lookAt: p + n * 0.20, up: n)
+        var side = cross(n, sunH)
+        if length(side) < 1e-8 { side = V3(1, 0, 0) }
+        side = normalize(side)
+        // ~16° from nadir toward the sun so the western scarp is lit and the
+        // eastern drop casts the famous long shadow. 6.8 km frames the ~2.6 km mesa.
+        let view = normalize(n * 0.96 + sunH * 0.22 + side * 0.06)
+        let cam = p + view * 6.8
+        return CameraPose(position: cam, lookAt: p + n * 0.12, up: n)
     }
 
     /// Camera a short distance from `center`, with the parent body still in the background.
