@@ -66,9 +66,14 @@ public enum TourFlight {
         if u >= 1 { return to }
         let T = duration ?? Self.duration(from: from, to: to)
         let s = pathU(u, duration: T)
+        // Look and up finish easing at the start of the position ease-out, then hold.
+        // The last second of a moon flight is already framed with the parent behind it,
+        // with no orientation jerk (pathU has a zero derivative at both ends).
+        let lookT = max(T - easeSeconds, easeSeconds)
+        let lookS = pathU(min(1, (u * T) / lookT), duration: lookT)
         let pos = mix(from.position, to.position, s)
-        let look = mix(from.lookAt, to.lookAt, s)
-        let up = slerpUnit(from.up, to.up, s)
+        let look = mix(from.lookAt, to.lookAt, lookS)
+        let up = slerpUnit(from.up, to.up, lookS)
         return CameraPose(position: pos, lookAt: look, up: up)
     }
 

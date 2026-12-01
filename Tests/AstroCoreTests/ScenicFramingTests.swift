@@ -115,13 +115,14 @@ final class ScenicFramingTests: XCTestCase {
         let to = CameraPose(position: V3(20_000, 0, 0), lookAt: V3(0, 0, 0), up: V3(0, 0, 1))
         let T = TourFlight.duration(from: from, to: to)
         let mid = TourFlight.approach(from: from, to: to, t: 0.50, duration: T)
-        let s = TourFlight.pathU(0.50, duration: T)
-        let expected = TourFlight.mix(from.lookAt, to.lookAt, s)
+        let lookT = max(T - TourFlight.easeSeconds, TourFlight.easeSeconds)
+        let lookS = TourFlight.pathU(min(1, (0.50 * T) / lookT), duration: lookT)
+        let expected = TourFlight.mix(from.lookAt, to.lookAt, lookS)
         XCTAssertEqual(length(mid.lookAt - expected), 0, accuracy: 1)
-        // Last 1 s of the flight is close to the arrival look (parent-in-frame for moons).
+        // Last 1 s of the flight is already on the arrival look (parent-in-frame for moons).
         let tLate = (T - 0.25) / T
         let late = TourFlight.approach(from: from, to: to, t: tLate, duration: T)
-        XCTAssertEqual(length(late.lookAt - to.lookAt) / length(from.lookAt - to.lookAt), 0, accuracy: 0.2)
+        XCTAssertEqual(length(late.lookAt - to.lookAt), 0, accuracy: 1)
         let d60 = length(TourFlight.approach(from: from, to: to, t: 0.60, duration: T).position - to.lookAt)
         let d90 = length(TourFlight.approach(from: from, to: to, t: 0.90, duration: T).position - to.lookAt)
         let d100 = length(TourFlight.approach(from: from, to: to, t: 1, duration: T).position - to.lookAt)
