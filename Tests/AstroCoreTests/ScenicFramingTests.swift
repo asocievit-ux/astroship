@@ -123,5 +123,76 @@ final class ScenicFramingTests: XCTestCase {
         XCTAssertGreaterThan(d60 - d90, d90 - d100, "final approach should decelerate")
         XCTAssertEqual(d100, 20_000, accuracy: 1)
     }
-}
 
+    func testTourStopsAreSunlit() {
+        let dates: [Double] = [AstroTime.j2000, 2_461_000, 2_464_000]
+        for jd in dates {
+            let st = Ephemeris.state(jd: jd)
+            for id in Catalog.tourBodyIDs where Catalog.body(id).kind != .moon {
+                let d = max(Catalog.body(id).radiusKm * 8, 1_000)
+                let pose = ScenicFraming.tourStopPose(id: id, state: st, distanceKm: d)
+                let dir = normalize(pose.position - st[id])
+                let toSun = normalize(st[.sun] - st[id])
+                let phase = acos(min(1, max(-1, dot(dir, toSun)))) * 180 / .pi
+                XCTAssertGreaterThan(dot(dir, toSun), 0, "\(id) at jd=\(jd) is on the night side")
+                XCTAssertGreaterThan(phase, 15, "\(id) at jd=\(jd) is too face-on (\(phase)°)")
+                XCTAssertLessThan(phase, 45, "\(id) at jd=\(jd) phase \(phase)° is outside 20–40°")
+                XCTAssertEqual(length(pose.position - st[id]), d, accuracy: 1)
+                XCTAssertGreaterThan(dot(normalize(pose.lookAt - pose.position), normalize(st[id] - pose.position)), 0.99)
+            }
+        }
+    }
+
+    func testTourPlanetOrbitStaysOnTheLitSide() {
+        let st = Ephemeris.state(jd: 2_461_000)
+        let id = BodyID.earth
+        let d = Catalog.body(id).radiusKm * 8
+        let base = ScenicFraming.tourStopPose(id: id, state: st, distanceKm: d)
+        let axis = ScenicFraming.tourStopOrbitAxis(id: id, state: st)
+        let toSun = normalize(st[.sun] - st[id])
+        XCTAssertGreaterThan(dot(normalize(axis), toSun), 0.99, "planet orbit axis should be the Sun–body line")
+        let r0 = base.position - st[id]
+        let phase0 = acos(min(1, max(-1, dot(normalize(r0), toSun))))
+        for deg in [0.0, 20.0, 44.0] {
+            let a = deg * .pi / 180
+            let c = cos(a), s = sin(a)
+            let r = r0 * c + cross(axis, r0) * s + axis * dot(axis, r0) * (1 - c)
+            let phase = acos(min(1, max(-1, dot(normalize(r), toSun))))
+            XCTAssertEqual(phase, phase0, accuracy: 0.02, "phase should stay constant while orbiting the Sun line")
+            XCTAssertGreaterThan(dot(normalize(r), toSun), 0)
+        }
+    }
+
+    func testTourMoonShowsParentInTheBackground() {
+        let dates: [Double] = [AstroTime.j2000, 2_461_000, 2_464_000]
+        let halfFov = ScenicFraming.fovY / 2
+        for jd in dates {
+            let st = Ephemeris.state(jd: jd)
+            for id in Catalog.tourBodyIDs where Catalog.body(id).kind == .moon {
+                guard let parent = Catalog.body(id).parent else { continue }
+                let d = max(Catalog.body(id).radiusKm * 8, 200)
+                let pose = ScenicFraming.tourStopPose(id: id, state: st, distanceKm: d)
+                let moon = st[id], par = st[parent]
+                let look = normalize(pose.lookAt - pose.position)
+                XCTAssertGreaterThan(dot(look, normalize(moon - pose.position)), 0.995, "\(id) not centred")
+                let toParent = par - pose.position
+                let parentAng = acos(min(1, max(-1, dot(look, normalize(toParent)))))
+                XCTAssertLessThan(parentAng, halfFov + 2 * .pi / 180,
+                                  "\(id) at jd=\(jd): parent is \(parentAng * 180 / .pi)° off-centre, outside the FOV")
+                XCTAssertGreaterThan(length(par - pose.position), length(moon - pose.position) * 0.98,
+                                     "\(id): parent should be behind the moon")
+                let dir = normalize(pose.position - moon)
+                let toSun = normalize(st[.sun] - moon)
+                let far = normalize(moon - par)
+                if dot(far, toSun) > 0.1 {
+                    XCTAssertGreaterThan(dot(dir, toSun), 0, "\(id) at jd=\(jd) should be dayside when the far side is lit")
+                } else {
+                    // Hard geometry: lean toward the Sun rather than sitting on the dark far axis.
+                    XCTAssertGreaterThan(dot(dir, toSun), dot(far, toSun) - 1e-6,
+                                         "\(id) at jd=\(jd) should lean toward the Sun")
+                }
+            }
+        }
+    }
+
+}

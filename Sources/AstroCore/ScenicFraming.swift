@@ -92,6 +92,97 @@ public enum ScenicFraming {
         return radiusKm / tan(half)
     }
 
+    /// Preferred Sun–body–camera phase for a tour stop (partial terminator, still dayside).
+    public static let tourPhaseAngle = rad(30)
+
+    /// Tour-stop camera: dayside, ~30° phase, looking at `id`. For a moon, sit on the far
+    /// side so the parent planet stays in the background, leaning toward the sun as far as
+    /// that framing allows.
+    public static func tourStopPose(id: BodyID, state: EphemerisState, distanceKm: Double) -> CameraPose {
+        let body = Catalog.body(id)
+        if body.kind == .moon, let parent = body.parent, parent != .sun {
+            return moonStopPose(moon: id, parent: parent, state: state, distanceKm: distanceKm)
+        }
+        return sunlitStopPose(focus: state[id], sun: state[.sun], distanceKm: distanceKm)
+    }
+
+    /// Axis of the slow settled orbit: around the Sun–body line for planets/dwarfs (constant
+    /// phase, stays on the lit side); around the parent–moon line for moons (parent stays behind).
+    public static func tourStopOrbitAxis(id: BodyID, state: EphemerisState) -> V3 {
+        let p = state[id]
+        let sun = state[.sun]
+        let toSun = length(sun - p) > 1 ? normalize(sun - p) : V3(0, 0, 1)
+        let body = Catalog.body(id)
+        if body.kind == .moon, let parent = body.parent, parent != .sun {
+            let far = p - state[parent]
+            if length(far) > 1 { return normalize(far) }
+        }
+        return toSun
+    }
+
+    /// Camera roughly between the Sun and the body, offset by `phase` for a crescent terminator.
+    public static func sunlitStopPose(focus: V3, sun: V3, distanceKm: Double,
+                                     phase: Double = tourPhaseAngle) -> CameraPose {
+        let toSun = length(sun - focus) > 1 ? normalize(sun - focus) : V3(1, 0, 0)
+        let pole = V3(0, 0, 1)
+        var right = cross(toSun, pole)
+        if length(right) < 1e-8 { right = V3(1, 0, 0) }
+        right = normalize(right)
+        let up = normalize(cross(right, toSun))
+        let pitch = rad(10)
+        let pitched = normalize(toSun * cos(pitch) + up * sin(pitch))
+        var face = normalize(pitched * cos(phase) + right * sin(phase))
+        // Keep the camera on the dayside even if the numbers drift.
+        if dot(face, toSun) < 0 { face = normalize(face - 2 * toSun * dot(face, toSun)) }
+        return CameraPose(position: focus + face * distanceKm, lookAt: focus, up: up)
+    }
+
+    /// Moon centred in the foreground, parent planet behind it, moon reasonably sunlit.
+    static func moonStopPose(moon: BodyID, parent: BodyID, state: EphemerisState, distanceKm: Double) -> CameraPose {
+        let m = state[moon]
+        let p = state[parent]
+        let sun = state[.sun]
+        let toSun = length(sun - m) > 1 ? normalize(sun - m) : V3(1, 0, 0)
+        var far = m - p
+        if length(far) < 1 { far = toSun }
+        far = normalize(far)
+
+        let rMoon = Catalog.body(moon).radiusKm
+        let pb = Catalog.body(parent)
+        let rParent = pb.radiusKm * max(pb.shape.x, pb.shape.y, pb.shape.z, 1)
+        let sep = max(length(m - p), 1)
+        let moonAng = atan(rMoon / max(distanceKm, 1))
+        let parentAng = atan(rParent / max(sep + distanceKm, 1))
+        // Offset so the parent peeks out beside the moon, still inside a 50° vertical FOV.
+        let maxFromFar = fovY / 2 - rad(4)
+        let peek = moonAng + min(parentAng * 0.35, rad(8)) + rad(6)
+        let offset = min(max(peek, rad(10)), maxFromFar)
+
+        var upHint = V3(0, 0, 1)
+        if abs(dot(upHint, far)) > 0.95 { upHint = V3(1, 0, 0) }
+        var right = cross(far, upHint)
+        if length(right) < 1e-8 { right = V3(1, 0, 0) }
+        right = normalize(right)
+        let up = normalize(cross(right, far))
+
+        let litInPlane = toSun - far * dot(toSun, far)
+        var u = length(litInPlane) > 1e-6 ? normalize(litInPlane) : up
+        u = normalize(u + up * 0.25)
+        u = normalize(u - far * dot(u, far))
+        if length(u) < 1e-6 { u = up }
+
+        var face = normalize(far * cos(offset) + u * sin(offset))
+        // If that azimuth is still poorly lit, lean as far toward the Sun as the parent-in-frame cone allows.
+        if dot(face, toSun) < cos(rad(50)), length(litInPlane) > 1e-6 {
+            let toward = normalize(litInPlane)
+            face = normalize(far * cos(maxFromFar) + toward * sin(maxFromFar))
+        }
+        var camUp = up
+        if abs(dot(camUp, face)) > 0.95 { camUp = right }
+        camUp = normalize(camUp - face * dot(camUp, face))
+        return CameraPose(position: m + face * distanceKm, lookAt: m, up: camUp)
+    }
+
     /// Sunward three-quarter view used as the destination of a body-picker flight.
     public static func arrivalPose(focus: V3, sun: V3, distanceKm: Double) -> CameraPose {
         let toSun = length(sun - focus) > 1 ? normalize(sun - focus) : V3(1, 0, 0)

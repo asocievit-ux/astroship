@@ -8,6 +8,8 @@ import AstroCore
 /// bodies once, in a fresh random order; when the cycle ends the tour shuffles again and
 /// continues. UI bars stay hidden; a tap ends it. Simulation time runs at 1× (LIVE). Settled
 /// views always look at a planet, moon or dwarf — never the Sun alone, the belt, or empty space.
+/// Stops start on the sunlit side (~30° phase). A moon is framed with its parent planet visible
+/// behind it, leaning toward the Sun as far as that composition allows.
 ///
 /// Between stops the camera flies quickly through space (ease-in, fast middle, then a long ease-out
 /// so the next body is visible from far away and grows gradually). At every stop the camera keeps
@@ -233,20 +235,37 @@ final class TourDirector {
         }
         // Slow inward 12% plus a tiny continuous breath so distance never quite freezes.
         let dolly = 1 - 0.12 * (1 - exp(-t / 28)) + 0.02 * sin(t * 0.35)
-        return Self.orbit(base, around: focusP, angle: t * Self.settledOrbitRate, dolly: dolly, up: base.up)
+        let axis: V3
+        let angle: Double
+        if case .stop(let s) = leg, s != .belt {
+            axis = ScenicFraming.tourStopOrbitAxis(id: s.focus, state: state)
+            if Catalog.body(s.focus).kind == .moon {
+                // Small sway around the parent–moon line so the planet stays behind.
+                angle = (12 * .pi / 180) * sin(t * (2 * .pi / 16))
+            } else {
+                // Constant-rate orbit around the Sun–body line: phase stays ~30°, always dayside.
+                angle = t * Self.settledOrbitRate
+            }
+        } else {
+            axis = base.up
+            angle = t * Self.settledOrbitRate
+        }
+        return Self.orbit(base, around: focusP, angle: angle, dolly: dolly, axis: axis)
     }
 
-    private static func orbit(_ pose: CameraPose, around focus: V3, angle: Double, dolly: Double, up: V3) -> CameraPose {
+    private static func orbit(_ pose: CameraPose, around focus: V3, angle: Double, dolly: Double, axis: V3) -> CameraPose {
         var r = pose.position - focus
-        var axis = length(up) > 1e-8 ? normalize(up) : V3(0, 0, 1)
-        if length(r) < 1e-6 { return CameraPose(position: pose.position, lookAt: focus, up: axis) }
-        if abs(dot(normalize(r), axis)) > 0.98 {
-            axis = normalize(cross(axis, abs(axis.x) < 0.9 ? V3(1, 0, 0) : V3(0, 1, 0)))
+        var ax = length(axis) > 1e-8 ? normalize(axis) : V3(0, 0, 1)
+        if length(r) < 1e-6 { return CameraPose(position: pose.position, lookAt: focus, up: pose.up) }
+        if abs(dot(normalize(r), ax)) > 0.98 {
+            ax = normalize(cross(ax, abs(ax.x) < 0.9 ? V3(1, 0, 0) : V3(0, 1, 0)))
         }
         let c = cos(angle), s = sin(angle)
-        r = r * c + cross(axis, r) * s + axis * dot(axis, r) * (1 - c)
-        r = r * dolly
-        return CameraPose(position: focus + r, lookAt: focus, up: axis)
+        func rot(_ v: V3) -> V3 { v * c + cross(ax, v) * s + ax * dot(ax, v) * (1 - c) }
+        r = rot(r) * dolly
+        var up = rot(pose.up)
+        if length(up) < 1e-8 { up = ax }
+        return CameraPose(position: focus + r, lookAt: focus, up: normalize(up))
     }
 
     private func pose(_ leg: TourLeg, state: EphemerisState, drift: Double) -> CameraPose {
@@ -258,22 +277,19 @@ final class TourDirector {
         }
     }
 
-    /// A well-lit arrival view of a body (or the belt), used as the fly destination.
+    /// Arrival view of a body (or the belt), used as the fly destination.
+    /// Planets and dwarfs are framed from the sunlit side; moons keep their parent in the background.
     private func bodyArrivalPose(_ s: TourStop, state: EphemerisState) -> CameraPose {
-        let focus = s.focus
-        let p = state[focus]
-        let sun = state[.sun]
-        let dist = s.distanceKm
-        let toSun = length(sun - p) > 1 ? normalize(sun - p) : V3(1, 0, 0)
-        let pole = V3(0, 0, 1)
-        var right = cross(toSun, pole)
-        if length(right) < 1e-8 { right = V3(1, 0, 0) }
-        right = normalize(right)
-        let up = normalize(cross(right, toSun))
-        let pitch = s == .belt ? 0.42 : 0.22
-        // Sit slightly above the ecliptic, sunward-side three-quarter view.
-        let face = normalize(-toSun * cos(pitch) * 0.6 + right * 0.75 + up * sin(pitch))
-        return CameraPose(position: p + face * dist, lookAt: p, up: up)
+        if s == .belt {
+            let p = state[.sun]
+            let dist = s.distanceKm
+            let pole = V3(0, 0, 1)
+            let face = normalize(V3(1, 0.2, 0.4))
+            let right = normalize(cross(face, pole))
+            let up = normalize(cross(right, face))
+            return CameraPose(position: p + face * dist, lookAt: p, up: up)
+        }
+        return ScenicFraming.tourStopPose(id: s.focus, state: state, distanceKm: s.distanceKm)
     }
 
     private func currentPose(state: EphemerisState) -> CameraPose? {
