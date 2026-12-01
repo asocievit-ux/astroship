@@ -1009,7 +1009,7 @@ final class UFOField {
         if let beam = wowNode.childNodes.first, let m = beam.geometry?.firstMaterial {
             m.transparency = CGFloat(1 - 0.45 * wowA)
         }
-        let b = (pinned == .tabby || demo == "ufotabby") ? min(UFOSpots.tabbyBrightness(now), 0.55) : UFOSpots.tabbyBrightness(now)
+        let b = (pinned == .tabby || demo == "ufotabby") ? min(UFOSpots.tabbyBrightness(now: now), 0.55) : UFOSpots.tabbyBrightness(now: now)
         let showT = pinned == .tabby || demo == "ufotabby" || b < 0.98 || demo != nil
         // Always quietly present so a fly-to has a star to look at; dimming is the event.
         tabbyNode.isHidden = false
@@ -1022,7 +1022,7 @@ final class UFOField {
         _ = showT
     }
 
-    private func gated(now: CFTimeInterval, until: inout CFTimeInterval, close: Bool,
+    private func gated(_ now: CFTimeInterval, until: inout CFTimeInterval, close: Bool,
                        force: Bool, period: Double) -> Bool {
         if force { until = now + period; return true }
         if !close { return false }
