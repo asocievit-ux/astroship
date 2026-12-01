@@ -154,9 +154,8 @@ final class ViewerState: @unchecked Sendable {
                 return
             }
             let d1 = Self.arrivalDistance(id, viewSize: _viewSize)
-            // Moons arrive with the parent in the background (same framing as a tour stop).
-            // Other bodies: park on the straight line from the current camera through the
-            // predicted arrival position (wide framing, no arc).
+            // Arrival is the sunlit ~30° pose (moons: parent in the background, reasonably
+            // lit). The flight itself is a straight line from the current camera to that pose.
             func arrival(at jd: Double) -> CameraPose {
                 let st1 = Ephemeris.state(jd: jd)
                 return ScenicFraming.pickerArrivalPose(id: id, state: st1, distanceKm: d1,

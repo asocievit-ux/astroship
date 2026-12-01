@@ -183,20 +183,13 @@ public enum ScenicFraming {
         return CameraPose(position: m + face * distanceKm, lookAt: m, up: camUp)
     }
 
-    /// Picker arrival: moons use the same parent-in-background framing as a tour stop;
-    /// other bodies sit on the straight line from the current camera through the target.
+    /// Picker arrival pose: same sunlit ~30° framing as a tour stop (moons also keep the
+    /// parent in the background). The flight itself is a straight line from the current
+    /// camera to this pose; `fromCamera` / `fromUp` are unused (kept for call-site stability).
     public static func pickerArrivalPose(id: BodyID, state: EphemerisState, distanceKm: Double,
                                         fromCamera: V3, fromUp: V3) -> CameraPose {
-        let body = Catalog.body(id)
-        if body.kind == .moon, let parent = body.parent, parent != .sun {
-            return tourStopPose(id: id, state: state, distanceKm: distanceKm)
-        }
-        let p = state[id]
-        var dir = fromCamera - p
-        if length(dir) < 1 { dir = V3(1, 0, 0) }
-        dir = normalize(dir)
-        let up = length(fromUp) > 1e-8 ? fromUp : V3(0, 0, 1)
-        return CameraPose(position: p + dir * distanceKm, lookAt: p, up: up)
+        _ = fromCamera; _ = fromUp
+        return tourStopPose(id: id, state: state, distanceKm: distanceKm)
     }
 
     /// 2nd+ launch composition for a featured moon: globe ~40% of width, parent in the background.

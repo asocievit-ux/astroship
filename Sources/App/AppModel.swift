@@ -682,7 +682,7 @@ final class AppModel: ObservableObject {
             options.trails = false
             let st = Ephemeris.state(jd: viewer.clock.jd)
             let d = ViewerState.arrivalDistance(.saturn, viewSize: viewer.viewSize)
-            let pose = ScenicFraming.arrivalPose(focus: st[.saturn], sun: st[.sun], distanceKm: d)
+            let pose = ScenicFraming.tourStopPose(id: .saturn, state: st, distanceKm: d)
             seedOrbit(from: pose, focus: .saturn)
             setRate(1)
             showArrivalName(for: .saturn, hold: true)
@@ -862,7 +862,7 @@ final class AppModel: ObservableObject {
             options.trails = false
             let st = Ephemeris.state(jd: viewer.clock.jd)
             let d = ViewerState.arrivalDistance(.saturn, viewSize: viewer.viewSize)
-            let pose = ScenicFraming.arrivalPose(focus: st[.saturn], sun: st[.sun], distanceKm: d)
+            let pose = ScenicFraming.tourStopPose(id: .saturn, state: st, distanceKm: d)
             seedOrbit(from: pose, focus: .saturn)
             setRate(1)
             return

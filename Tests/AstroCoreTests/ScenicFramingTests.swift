@@ -272,4 +272,23 @@ final class ScenicFramingTests: XCTestCase {
         }
     }
 
+
+    func testPickerPlanetArrivalIsSunlit() {
+        let st = Ephemeris.state(jd: 2_461_000)
+        let cam = st[.sun] + V3(0, 0, 5e8)
+        for id in Catalog.tourBodyIDs where Catalog.body(id).kind != .moon {
+            let d = max(Catalog.body(id).radiusKm * 8, 1_000)
+            let pose = ScenicFraming.pickerArrivalPose(id: id, state: st, distanceKm: d,
+                                                       fromCamera: cam, fromUp: V3(0, 0, 1))
+            let tour = ScenicFraming.tourStopPose(id: id, state: st, distanceKm: d)
+            XCTAssertEqual(length(pose.position - tour.position), 0, accuracy: 1)
+            let dir = normalize(pose.position - st[id])
+            let toSun = normalize(st[.sun] - st[id])
+            let phase = acos(min(1, max(-1, dot(dir, toSun)))) * 180 / .pi
+            XCTAssertGreaterThan(dot(dir, toSun), 0, "\(id) picker arrival is on the night side")
+            XCTAssertGreaterThan(phase, 15, "\(id) too face-on (\(phase)°)")
+            XCTAssertLessThan(phase, 45, "\(id) phase \(phase)° is outside 20–40°")
+        }
+    }
+
 }
