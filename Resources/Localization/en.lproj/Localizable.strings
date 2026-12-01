@@ -137,9 +137,6 @@
 "time.play" = "Play";
 "time.simulated" = "SIMULATION";
 "time.slower" = "Slower / backward";
-"tour.music" = "Tour music";
-"tour.music.keep" = "Keep current";
-"tour.music.keep.hint" = "Don’t change the music when the tour starts";
 "tour.start" = "Tour";
 "unit.au" = "%@ AU";
 "unit.days" = "%@ days";

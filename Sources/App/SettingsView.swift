@@ -10,14 +10,6 @@ struct SettingsView: View {
     @EnvironmentObject var sleepTimer: SleepTimer
     @EnvironmentObject var lang: AppLanguage
 
-    private var tourTrackTitle: String {
-        if TourMusic.keepsCurrent { return L("tour.music.keep") }
-        let id = TourMusic.trackId
-        return AmbientMusic.shared.tracks.first(where: { $0.id == id })?.title
-            ?? BGMCatalog.info[id]?.title
-            ?? id
-    }
-
     var body: some View {
         NavigationStack {
             Form {
@@ -54,14 +46,6 @@ struct SettingsView: View {
                             Text(L("settings.music"))
                             Spacer()
                             if !musicOn { Text(L("sleep.off")).foregroundStyle(.secondary) }
-                        }
-                    }
-                    NavigationLink { TourMusicView() } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "waveform").foregroundStyle(.secondary).frame(width: 22)
-                            Text(L("tour.music"))
-                            Spacer()
-                            Text(tourTrackTitle).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
                         }
                     }
                     Picker(selection: $sleepTimer.minutes) {
@@ -105,7 +89,6 @@ struct SettingsView: View {
             .navigationTitle(L("settings.title"))
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(isPresented: $model.showMusic) { MusicView() }
-            .navigationDestination(isPresented: $model.showTourMusic) { TourMusicView() }
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L("common.done")) { dismiss() } } }
         }
         .task { await store.loadProduct() }
@@ -280,59 +263,5 @@ struct MusicView: View {
         }
         .opacity(included ? 1 : 0.4)
         .accessibilityElement(children: .contain)
-    }
-}
-
-
-/// Settings > Tour music: first option keeps the current music (the default). A specific
-/// track is started only when the user picks one explicitly.
-struct TourMusicView: View {
-    @ObservedObject private var music = AmbientMusic.shared
-    @State private var selected = TourMusic.trackId
-
-    var body: some View {
-        List {
-            Button {
-                selected = TourMusic.keepCurrentId
-                TourMusic.trackId = TourMusic.keepCurrentId
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: selected == TourMusic.keepCurrentId ? "checkmark.circle.fill" : "circle")
-                        .font(.body.weight(.light))
-                        .foregroundStyle(selected == TourMusic.keepCurrentId ? Color.accentColor : Color.secondary)
-                        .frame(width: 22)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L("tour.music.keep")).foregroundStyle(.primary)
-                        Text(L("tour.music.keep.hint")).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            ForEach(music.tracks) { t in
-                Button {
-                    selected = t.id
-                    TourMusic.trackId = t.id
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: selected == t.id ? "checkmark.circle.fill" : "circle")
-                            .font(.body.weight(.light))
-                            .foregroundStyle(selected == t.id ? Color.accentColor : Color.secondary)
-                            .frame(width: 22)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(t.title).foregroundStyle(.primary).lineLimit(2)
-                            Text("\(t.artist) · \(t.durationText)").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .navigationTitle(L("tour.music"))
-        .navigationBarTitleDisplayMode(.inline)
-        .environment(\.layoutDirection, AppLanguage.shared.layoutDirection)
     }
 }

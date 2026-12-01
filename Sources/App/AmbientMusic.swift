@@ -4,7 +4,8 @@ import Foundation
 /// Background music: every audio file in the bundle's Audio folder (Resources/Audio, licences in
 /// docs/licenses.md) played as an endless playlist, always shuffled among the tracks the user has not
 /// excluded (minus button in the music screen), reshuffled each cycle without back-to-back repeats.
-/// Tapping a track in the music screen plays it; the shuffle then continues. Adding a track = dropping a
+/// On a fresh install (no saved track), the first piece played is bgm3, “528 Hz Frequency Ambient
+/// Music”; after that the shuffle continues. Tapping a track in the music screen plays it. Adding a track = dropping a
 /// 44.1 kHz stereo file in Resources/Audio (tools/add_bgm.sh) and a line in `BGMCatalog`.
 /// Session category .playback: plays even with the silent switch on (user request); the hardware
 /// volume buttons set the level. Pauses in the background.
@@ -37,6 +38,8 @@ final class AmbientMusic: ObservableObject {
     private static let excludedKey = "music.excluded"
     private static let repeatKey = "music.repeatOne"
     private static let currentKey = "music.current"
+    /// First track after install, when no `music.current` has been saved yet.
+    static let firstTrackId = "bgm3"
 
     private init() {
         let d = UserDefaults.standard
@@ -250,6 +253,12 @@ final class AmbientMusic: ObservableObject {
         if !ignoringRepeat, repeatOne, let last, isIncluded(last) { return last }
         let inc = tracks.filter(isIncluded)
         guard !inc.isEmpty else { return tracks.first }
+        // Fresh install: no saved current track → start with bgm3, then shuffle as usual.
+        if last == nil, UserDefaults.standard.string(forKey: Self.currentKey) == nil,
+           let first = inc.first(where: { $0.id == Self.firstTrackId }) {
+            order = inc.shuffled().filter { $0.id != Self.firstTrackId }
+            return first
+        }
         order.removeAll { !isIncluded($0) }
         if order.isEmpty {
             order = inc.shuffled()
@@ -296,19 +305,4 @@ enum BGMCatalog {
         "bgm11": ("528 Hz Angelic Choir Meditation 2", "Megis-music"),
         "bgm12": ("963 Hz Énergie Arcturienne", "C-STyLe-Background"),
     ]
-}
-
-
-/// The track that starts when Tour mode begins. Default is "keep current" (do not change
-/// whatever is already playing). An explicit saved track is honoured.
-enum TourMusic {
-    static let key = "tour.musicTrack"
-    /// Sentinel: leave the current music playing, uninterrupted, when the tour starts.
-    static let keepCurrentId = "current"
-    static let defaultId = keepCurrentId
-    static var trackId: String {
-        get { UserDefaults.standard.string(forKey: key) ?? defaultId }
-        set { UserDefaults.standard.set(newValue, forKey: key) }
-    }
-    static var keepsCurrent: Bool { trackId == keepCurrentId || trackId.isEmpty }
 }

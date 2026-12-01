@@ -137,9 +137,6 @@
 "time.play" = "再生";
 "time.simulated" = "シミュレーション";
 "time.slower" = "遅く・逆再生";
-"tour.music" = "ツアーの音楽";
-"tour.music.keep" = "そのまま";
-"tour.music.keep.hint" = "ツアーを始めても、今の曲のまま続けます";
 "tour.start" = "ツアー";
 "unit.au" = "%@ 天文単位";
 "unit.days" = "%@ 日";

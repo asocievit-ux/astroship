@@ -87,7 +87,6 @@ final class AppModel: ObservableObject {
     @Published private(set) var touring = false
     lazy var tour = TourDirector(model: self)
     @Published var showMusic = false   // Settings > Music pushed (screenshot mode)
-    @Published var showTourMusic = false
     @Published var showOrbitMenu = false
     @Published var orbitDisplay: OrbitDisplay = .solar
     @Published var showInfo = true
@@ -246,7 +245,6 @@ final class AppModel: ObservableObject {
         touring = true
         optionsBeforeTour = options
         orbitDisplayBeforeTour = orbitDisplay
-        playTourMusic()
         tour.start(course: course)   // nil → a freshly shuffled course, random first shot
         // Belt-and-suspenders: if start() returned early (weak model during init),
         // still lock the first cinematic shot so the opening is not the orbit camera.
@@ -261,15 +259,6 @@ final class AppModel: ObservableObject {
         options.trails = false
         options.belt = true
         options.comets = true
-    }
-
-    func playTourMusic() {
-        // Default is "keep current": do not interrupt whatever is already playing.
-        // Only switch if the user explicitly picked a track in Settings.
-        guard !TourMusic.keepsCurrent else { return }
-        if let t = AmbientMusic.shared.tracks.first(where: { $0.id == TourMusic.trackId }) {
-            AmbientMusic.shared.play(t)
-        }
     }
 
     /// A tap (or the sleep timer) ends the tour. Finished tours return to the opening view.
@@ -727,7 +716,6 @@ final class AppModel: ObservableObject {
             options.trails = false
             options.belt = true
             options.comets = true
-            playTourMusic()
             tour.startHeldFly(from: .scenic(.jupiter), to: .scenic(.earthMars), progress: 0.45)
             return
         case "tour0", "tourjupiter", "toursaturn", "tourbelt":
@@ -748,12 +736,6 @@ final class AppModel: ObservableObject {
             applyLaunchComposition(.jupiter)
             viewing = false
             setRate(86_400)   // not LIVE, so the red LIVE button reads as an action
-            return
-        case "tourmusic":
-            applyLaunchComposition(.earthMars)
-            viewing = false
-            showSettings = true
-            showTourMusic = true
             return
         case "launch1": applyLaunchComposition(.saturnSunBand); return
         case "launch2": applyLaunchComposition(.saturnMoonClose); return

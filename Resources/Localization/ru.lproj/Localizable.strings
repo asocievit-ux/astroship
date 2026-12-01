@@ -137,9 +137,6 @@
 "time.play" = "Пуск";
 "time.simulated" = "СИМУЛЯЦИЯ";
 "time.slower" = "Медленнее / назад";
-"tour.music" = "Музыка экскурсии";
-"tour.music.keep" = "Оставить текущую";
-"tour.music.keep.hint" = "Музыка не меняется в начале экскурсии";
 "tour.start" = "Экскурсия";
 "unit.au" = "%@ а. е.";
 "unit.days" = "%@ сут";
