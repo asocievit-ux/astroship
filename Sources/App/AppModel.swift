@@ -236,6 +236,7 @@ final class AppModel: ObservableObject {
     // MARK: Tour
 
     private var optionsBeforeTour: DisplayOptions?
+    private var orbitDisplayBeforeTour: OrbitDisplay?
 
     func startTour(course: [TourLeg]? = nil) {
         clearLockedCamera()
@@ -244,6 +245,7 @@ final class AppModel: ObservableObject {
         showInfo = false
         touring = true
         optionsBeforeTour = options
+        orbitDisplayBeforeTour = orbitDisplay
         playTourMusic()
         tour.start(course: course)   // nil → a freshly shuffled course, random first shot
         // Belt-and-suspenders: if start() returned early (weak model during init),
@@ -298,6 +300,13 @@ final class AppModel: ObservableObject {
             applyOpeningView()
         } else {
             viewing = !restoreControls
+        }
+        // Restore the exact pre-tour orbit display (helix / solar / none). Do this after
+        // applyOpeningView so a finished tour cannot leave the user on forced heliocentric
+        // ellipses, and so frameMode / orbitDisplay are not overwritten.
+        if let d = orbitDisplayBeforeTour {
+            orbitDisplayBeforeTour = nil
+            setOrbitDisplay(d)
         }
     }
 
@@ -711,6 +720,7 @@ final class AppModel: ObservableObject {
             showInfo = false
             touring = true
             optionsBeforeTour = options
+            orbitDisplayBeforeTour = orbitDisplay
             options.orbits = false
             options.trails = false
             options.belt = true

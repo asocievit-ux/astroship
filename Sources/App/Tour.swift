@@ -96,7 +96,7 @@ final class TourDirector {
     func start(course provided: [TourLeg]? = nil) {
         guard let model else { return }
         stop()
-        model.mode = .heliocentric
+        model.viewer.mode = .heliocentric
         model.goLive()
         model.setRate(1)                     // orbital time: real time, current date
         model.showInfo = false
@@ -127,7 +127,7 @@ final class TourDirector {
     func startHeldFly(from: TourLeg, to: TourLeg, progress: Double) {
         guard let model else { return }
         stop()
-        model.mode = .heliocentric
+        model.viewer.mode = .heliocentric
         model.goLive()
         model.setRate(1)
         model.showInfo = false
