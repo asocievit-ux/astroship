@@ -1,6 +1,10 @@
 "ads.banner" = "Curtindo o AstroShip? Remova o anúncio diário com uma compra única.";
 "ads.buy" = "Comprar";
 "ads.buyWithPrice" = "Comprar (%@)";
+"ads.closeGuideBody" = "A próxima tela é um anúncio. Toque no × grande no topo para fechá-lo e voltar ao AstroShip.";
+"ads.closeGuideContinue" = "Continuar";
+"ads.closeGuideTitle" = "Fechar o anúncio";
+"ads.closeHint" = "Feche o anúncio com o × na parte superior da tela";
 "ads.description" = "Compra única. O anúncio exibido no máximo uma vez por dia ao abrir o app deixará de aparecer.";
 "ads.learnMore" = "Detalhes";
 "ads.priceUnavailable" = "Não foi possível carregar o preço. Verifique a conexão.";

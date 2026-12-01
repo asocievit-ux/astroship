@@ -1,6 +1,10 @@
 "ads.banner" = "AstroShipを気に入っていただけましたか？1回の購入で毎日の広告を消せます。";
 "ads.buy" = "購入する";
 "ads.buyWithPrice" = "購入する（%@）";
+"ads.closeGuideBody" = "次に広告が表示されます。画面上部の大きな × をタップすると広告を閉じて AstroShip に戻れます。";
+"ads.closeGuideContinue" = "続ける";
+"ads.closeGuideTitle" = "広告を閉じる";
+"ads.closeHint" = "画面上部の × で広告を閉じられます";
 "ads.description" = "1回だけの購入です。アプリを開いたときに1日1回まで出る広告が表示されなくなります。";
 "ads.learnMore" = "詳しく見る";
 "ads.priceUnavailable" = "価格を読み込めませんでした。通信状況を確認してください。";

@@ -1,6 +1,10 @@
 "ads.banner" = "נהנים מ־AstroShip? הסירו את המודעה היומית ברכישה חד־פעמית.";
 "ads.buy" = "קנייה";
 "ads.buyWithPrice" = "קנייה (%@)";
+"ads.closeGuideBody" = "המסך הבא הוא מודעה. הקש/י על ה־× הגדול בחלק העליון כדי לסגור ולחזור ל־AstroShip.";
+"ads.closeGuideContinue" = "המשך";
+"ads.closeGuideTitle" = "סגירת המודעה";
+"ads.closeHint" = "סגרו את המודעה באמצעות ה־× בחלק העליון של המסך";
 "ads.description" = "רכישה חד־פעמית. המודעה שמוצגת לכל היותר פעם ביום בפתיחת האפליקציה לא תופיע עוד.";
 "ads.learnMore" = "פרטים";
 "ads.priceUnavailable" = "לא ניתן לטעון את המחיר. בדקו את החיבור.";

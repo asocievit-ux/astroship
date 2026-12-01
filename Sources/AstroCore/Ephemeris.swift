@@ -88,4 +88,55 @@ public enum Ephemeris {
             }
         }
     }
+
+    /// Camera-aware orbit tessellation in the parent frame (km), returned as a closed ring
+    /// (first vertex is not repeated). Chords whose midpoint error or span is large at the
+    /// camera, or that pass close to the camera, are subdivided, so a close-up stays a
+    /// smooth curve without a heavy per-frame ribbon mesh. Cap `maxCount` to stay light.
+    public static func orbitPolylineAdaptive(_ id: BodyID, jd: Double, cameraParentKm: V3,
+                                             maxAngle: Double = 0.0024,
+                                             minCount: Int = 256, maxCount: Int = 1600) -> [V3] {
+        switch Catalog.body(id).orbit {
+        case .none: return []
+        default:
+            let period = Catalog.periodDays(id, jd: jd) ?? 365.25
+            func pt(_ f: Double) -> V3 {
+                var x = f
+                x -= x.rounded(.down)
+                if x < 0 { x += 1 }
+                return relativeToParent(id, jd: jd + period * x)
+            }
+            let n0 = max(minCount, 8)
+            var fracs: [Double] = (0..<n0).map { Double($0) / Double(n0) }
+            var i = 0
+            while i < fracs.count, fracs.count < maxCount {
+                let f0 = fracs[i]
+                let f1 = (i + 1 < fracs.count) ? fracs[i + 1] : 1
+                let p0 = pt(f0), p1 = pt(f1)
+                let midF = f0 + 0.5 * (f1 - f0)
+                let pMid = pt(midF)
+                let chord = (p0 + p1) * 0.5
+                let err = length(pMid - chord)
+                let camDist = max(length(cameraParentKm - pMid), 1)
+                let span = length(p1 - p0)
+                let close = closestApproach(p0, p1, cameraParentKm)
+                let nearThreat = close < span * 0.5 && close < camDist * 0.35 && span > camDist * maxAngle
+                if err > camDist * maxAngle || span > camDist * maxAngle * 10 || nearThreat {
+                    fracs.insert(midF, at: i + 1)
+                } else {
+                    i += 1
+                }
+            }
+            return fracs.map(pt)
+        }
+    }
+
+    /// Distance from `cam` to the closest point on segment `a`–`b` (km).
+    public static func closestApproach(_ a: V3, _ b: V3, _ cam: V3) -> Double {
+        let ab = b - a
+        let l2 = length_squared(ab)
+        if l2 < 1e-12 { return length(a - cam) }
+        let t = min(1, max(0, dot(cam - a, ab) / l2))
+        return length(a + ab * t - cam)
+    }
 }

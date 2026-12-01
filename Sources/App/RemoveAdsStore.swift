@@ -25,7 +25,7 @@ final class RemoveAdsStore: ObservableObject {
     @Published private(set) var restoring = false
     @Published private(set) var consentRevision = 0
 
-    static let premiumNoticeSeconds: UInt64 = 5
+    static let premiumNoticeSeconds: UInt64 = 7
     private var updates: Task<Void, Never>?
     private var noticeTimer: Task<Void, Never>?
     private var product: Product?

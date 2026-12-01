@@ -36,6 +36,10 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
     private var orbitHeads: [BodyID: SCNNode] = [:]
     private var headColor: [BodyID: SIMD3<Float>] = [:]
     private var orbitBuiltAt: [BodyID: Double] = [:]
+    private var orbitCamParent: [BodyID: V3] = [:]
+    private var orbitPtsKm: [BodyID: [V3]] = [:]
+    private var appearAt: [BodyID: CFTimeInterval] = [:]
+    private static let appearFadeSeconds: CFTimeInterval = 1.5
     private let sunTrailNode = SCNNode()
     private let motionArrow = SCNNode()
     private let beltNode = SCNNode()
@@ -296,32 +300,59 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         return 0.05
     }
 
-    private func orbitSegmentCount(_ b: Body) -> Int {
-        switch b.kind {
-        case .comet: return 1080
-        case .moon: return b.id == .moon ? 720 : 480
-        default: return 720
-        }
-    }
-
-    /// Rebuild orbit polylines as a single SceneKit line strip per body, using a
-    /// fixed sample count and a refresh interval so orbit mode stays cheap.
-    /// Hidden when orbits are off, so we do not tessellate or upload geometry
-    /// the user cannot see.
-    private func rebuildOrbits(jd: Double, show: Bool) {
+    /// Rebuild orbit polylines as a single SceneKit line strip per body. Tessellation
+    /// follows the camera (dense near it, coarse far away) but the result is cached
+    /// until the camera or ephemeris has moved enough — not a per-frame ribbon mesh.
+    private func rebuildOrbits(jd: Double, cameraKm: V3, show: Bool) {
         guard show else { return }
         for body in Catalog.all where body.kind != .star {
-            if let t = orbitBuiltAt[body.id], abs(jd - t) < orbitRefreshDays(body) { continue }
+            let parentKm: V3
+            if let p = body.parent { parentKm = Ephemeris.position(p, jd: jd) } else { parentKm = .zero }
+            let camParent = cameraKm - parentKm
+            if !shouldRebuildOrbit(body, jd: jd, camParent: camParent) { continue }
+            let kind = body.kind
+            let minN = kind == .moon ? 192 : (kind == .comet ? 360 : 256)
+            let maxN = kind == .moon ? 1024 : 1600
+            let pts = Ephemeris.orbitPolylineAdaptive(body.id, jd: jd, cameraParentKm: camParent,
+                                                      minCount: minN, maxCount: maxN)
+            guard let first = pts.first, pts.count >= 3 else { continue }
             orbitBuiltAt[body.id] = jd
-            let pts = Ephemeris.orbitPolyline(body.id, jd: jd, count: orbitSegmentCount(body))
-            guard let first = pts.first else { continue }
             orbitBuiltRel[body.id] = first
+            orbitCamParent[body.id] = camParent
+            orbitPtsKm[body.id] = pts
             let f = pts.map { $0.sceneUnits }
             let c = SIMD3<Float>(Float(body.color.0), Float(body.color.1), Float(body.color.2)) * (body.kind == .moon ? 0.35 : 0.45)
             let g = Geo.lineStrip(f, colors: Array(repeating: c, count: f.count), closed: true)
             let node = lineNode(&orbitNodes, body.id, order: 5)
             node.geometry = g
         }
+    }
+
+    /// Refresh when simulated time has moved, the camera has moved a meaningful fraction
+    /// of its distance, or the body has walked far enough that the 2-point live head
+    /// would itself become a long straight segment.
+    private func shouldRebuildOrbit(_ body: Body, jd: Double, camParent: V3) -> Bool {
+        guard let builtAt = orbitBuiltAt[body.id] else { return true }
+        if abs(jd - builtAt) >= orbitRefreshDays(body) { return true }
+        if let cam0 = orbitCamParent[body.id] {
+            let move = length(camParent - cam0)
+            if move > max(5e4, length(camParent) * 0.12) { return true }
+        } else {
+            return true
+        }
+        if let built = orbitBuiltRel[body.id] {
+            let now = Ephemeris.relativeToParent(body.id, jd: jd)
+            let camDist = max(length(camParent - now), 1)
+            if length(now - built) > camDist * 0.015 { return true }
+        }
+        return false
+    }
+
+    /// Near plane: never larger than 4% of the look distance (depth precision), but also
+    /// never so large that a long tour hop clips the inner solar system (bodies used to
+    /// pop in as zNear shrank). Floor keeps a 50 km near plane on close-ups.
+    private func depthNear(lookDistance z: Double) -> Double {
+        max(1e-5, min(z * 0.04, max(z * 0.0003, 0.05)))
     }
 
     private func orbitHead(_ id: BodyID) -> SCNNode {
@@ -479,12 +510,11 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             }
         }
 
-        // Bodies
+        // Bodies: place first; visibility / fade runs after zNear is known.
         for body in Catalog.all {
             let i = body.id.rawValue
             let rel = (st.positions[i] - focusKm).sceneUnits
             containers[i].simdPosition = rel
-            containers[i].isHidden = !visible(body, options)
             orientNodes[i].simdOrientation = Ephemeris.orientation(body.id, state: st).sceneQuaternion
         }
         let sunRel = containers[BodyID.sun.rawValue].simdPosition
@@ -524,7 +554,7 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             cameraNode.simdPosition = camPos
             cameraNode.simdLook(at: lookPos, up: up, localFront: SIMD3<Float>(0, 0, -1))
             let z = Double(simd_length(lookPos - camPos))
-            zNear = max(z * 0.04, 1e-5)
+            zNear = depthNear(lookDistance: z)
         } else {
             let yaw = state.yaw, pitch = state.pitch
             let dUnits = dist / Self.unitKm
@@ -534,12 +564,31 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             cameraNode.simdLook(at: .zero, up: SIMD3<Float>(0, 1, 0), localFront: SIMD3<Float>(0, 0, -1))
             let focusBody = Catalog.body(state.fly?.to ?? state.focus)
             let surface = max(dUnits - focusBody.radiusKm / Self.unitKm, focusBody.radiusKm / Self.unitKm * 0.05)
-            zNear = max(surface * 0.05, 1e-5)
+            zNear = depthNear(lookDistance: surface)
         }
         cameraNode.camera?.zNear = zNear
         cameraNode.camera?.zFar = zNear * 1e10
         skyRoot.simdPosition = camPos
         skyRoot.simdScale = SIMD3<Float>(repeating: Float(zNear * 1e8))
+
+        // Fade bodies in over ~1.5 s when they become unclipped, instead of popping
+        // on a visibility or near-plane threshold during a tour flight.
+        for body in Catalog.all {
+            let i = body.id.rawValue
+            let on = visible(body, options)
+            let dist = Double(simd_length(containers[i].simdPosition - camPos))
+            let inFront = dist > zNear * 1.1
+            if on && inFront {
+                if appearAt[body.id] == nil { appearAt[body.id] = now }
+                let a = min(1, (now - appearAt[body.id]!) / Self.appearFadeSeconds)
+                containers[i].isHidden = false
+                containers[i].opacity = CGFloat(a)
+            } else {
+                appearAt[body.id] = nil
+                containers[i].isHidden = !on
+                containers[i].opacity = on ? 0 : 1
+            }
+        }
 
         // Sun glow: at least a few percent of the screen so the Sun is findable from far away.
         let sunDist = Double(simd_length(sunRel - camPos))
@@ -548,8 +597,10 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
 
         // Orbits / trails / belt
         if mode != lastMode { lastMode = mode; trailCache.removeAll() }
+        let camEcl = focusKm + V3(Double(camPos.x), -Double(camPos.z), Double(camPos.y)) * Self.unitKm
         let showOrbits = options.orbits && mode == .heliocentric
-        rebuildOrbits(jd: jd, show: showOrbits)
+        rebuildOrbits(jd: jd, cameraKm: camEcl, show: showOrbits)
+        var worldOrbits: [BodyID: [SIMD3<Float>]] = [:]
         for (id, node) in orbitNodes {
             let body = Catalog.body(id)
             node.isHidden = !(showOrbits && visible(body, options))
@@ -564,8 +615,12 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
                 let a = length(Ephemeris.relativeToParent(id, jd: jd)) / Self.unitKm
                 node.isHidden = Double(simd_length(parentRel - camPos)) > a * 60
             }
+            if let pts = orbitPtsKm[id], !node.isHidden {
+                worldOrbits[id] = pts.map { parentRel + $0.sceneUnits }
+            }
             // Live head: join the path (built at orbitBuiltAt) to the body's exact
             // parent-relative position this frame, so the planet cannot sit off the line.
+            // Hide it when that stitch would itself be a long straight chord.
             let head = orbitHead(id)
             head.isHidden = node.isHidden
             if !node.isHidden, let built = orbitBuiltRel[id] {
@@ -573,7 +628,8 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
                 let a = built.sceneUnits, b = nowRel.sceneUnits
                 let d = b - a
                 let len = simd_length(d)
-                if len > 1e-6 {
+                let camDist = max(simd_length(parentRel + a - camPos), 1e-3)
+                if len > 1e-6, len < camDist * 0.02 {
                     head.simdPosition = parentRel + a
                     head.simdOrientation = simd_quatf(from: SIMD3<Float>(1, 0, 0), to: d / len)
                     head.simdScale = SIMD3<Float>(repeating: len)
@@ -587,6 +643,7 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
                 }
             }
         }
+        state.orbitWorld = showOrbits ? worldOrbits : [:]
         updateTrails(jd: jd, sunRel: sunRel, options: options, show: options.trails && mode == .galactic)
         if mode == .galactic {
             let v = normalize(Frames.eclToScene * GalacticMotion.velocityEcliptic)
@@ -623,9 +680,13 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             tail.simdPosition = .zero          // the tail starts at the nucleus
         }
 
-        let items = LabelLayout.compute(renderer: self, state: st, cameraPos: camPos, options: options, focus: state.focus)
-        state.labels = items
-        state.markers = items.map { ScreenMarker(id: $0.id, point: $0.point, radius: $0.radius) }
+        // During a tour the chrome is hidden and a tap only ends the tour, so skip the
+        // per-frame label/marker layout (a noticeable cost with 40 bodies).
+        if !state.tourPerformance {
+            let items = LabelLayout.compute(renderer: self, state: st, cameraPos: camPos, options: options, focus: state.focus)
+            state.labels = items
+            state.markers = items.map { ScreenMarker(id: $0.id, point: $0.point, radius: $0.radius) }
+        }
 
         if now - lastSnapshot > 0.25 {
             lastSnapshot = now

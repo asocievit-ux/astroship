@@ -120,4 +120,42 @@ final class EphemerisTests: XCTestCase {
         XCTAssertEqual((byKind[.moon] ?? []).count, 21)
         XCTAssertEqual((byKind[.dwarf] ?? []).count, 6)
     }
+
+    func testAdaptiveOrbitIsSmoothNearTheCamera() {
+        let jd = 2_461_000.0
+        let period = Catalog.periodDays(.earth, jd: jd) ?? 365.25
+        let p = Ephemeris.relativeToParent(.earth, jd: jd + period * 0.18)
+        let p2 = Ephemeris.relativeToParent(.earth, jd: jd + period * 0.18 + 0.01)
+        var tangent = p2 - p
+        if length(tangent) < 1 { tangent = V3(0, 1, 0) }
+        tangent = normalize(tangent)
+        let cam = p + normalize(p) * 18_000 - tangent * 55_000
+
+        let adaptive = Ephemeris.orbitPolylineAdaptive(.earth, jd: jd, cameraParentKm: cam)
+        XCTAssertGreaterThan(adaptive.count, 16)
+        XCTAssertLessThanOrEqual(adaptive.count, 1600)
+
+        // Near the camera, no long straight chord (the 720-point uniform ring has
+        // ~1.3 million km segments, which look like straight lines in a close-up).
+        func maxNearSpanAngle(_ pts: [V3]) -> Double {
+            var m = 0.0
+            let n = pts.count
+            for i in 0..<n {
+                let a = pts[i], b = pts[(i + 1) % n]
+                let mid = (a + b) * 0.5
+                let camDist = max(length(cam - mid), 1)
+                if camDist > 5e5 { continue }   // only the region in the close-up
+                m = max(m, length(b - a) / camDist)
+            }
+            return m
+        }
+        let uniform = Ephemeris.orbitPolyline(.earth, jd: jd, count: 720)
+        XCTAssertGreaterThan(maxNearSpanAngle(uniform), 1.0, "720-point ring should be coarse in this close-up")
+        XCTAssertLessThan(maxNearSpanAngle(adaptive), 0.04, "adaptive chords near the camera must stay short")
+
+        // From far away the tessellation stays light.
+        let far = Ephemeris.orbitPolylineAdaptive(.earth, jd: jd, cameraParentKm: V3(0, 0, 2.45e9),
+                                                  minCount: 256, maxCount: 1600)
+        XCTAssertLessThanOrEqual(far.count, 400)
+    }
 }

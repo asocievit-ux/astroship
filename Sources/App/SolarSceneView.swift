@@ -33,6 +33,7 @@ struct SolarSceneView: UIViewRepresentable {
         v.rendersContinuously = true
         v.showsStatistics = model.debugStats
         r.view = v
+        model.applyFrameBudget()
         let c = context.coordinator
         let pan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.pan(_:)))
         pan.maximumNumberOfTouches = 1
@@ -90,7 +91,9 @@ struct SolarSceneView: UIViewRepresentable {
             let hits = v.hitTest(p, options: [.searchMode: SCNHitTestSearchMode.closest.rawValue])
             if let name = hits.first?.node.name, let id = BodyID.allCases.first(where: { $0.key == name }) {
                 model.select(id)
+                return
             }
+            _ = model.handleOrbitTap(at: p)
         }
 
         @objc func doubleTap(_ g: UITapGestureRecognizer) {

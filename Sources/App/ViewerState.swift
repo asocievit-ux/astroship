@@ -74,6 +74,10 @@ final class ViewerState: @unchecked Sendable {
     private var _markers: [ScreenMarker] = []
     private var _labels: [LabelItem] = []
     private var _viewSize = CGSize(width: 390, height: 844)
+    /// During a tour: cap the frame rate and skip work the user cannot see.
+    private var _tourPerformance = false
+    /// Latest visible orbit vertices in scene units (world), for tap picking.
+    private var _orbitWorld: [BodyID: [SIMD3<Float>]] = [:]
 
     func read<T>(_ f: (ViewerState) -> T) -> T { f(self) }
 
@@ -101,6 +105,8 @@ final class ViewerState: @unchecked Sendable {
     var markers: [ScreenMarker] { get { locked { _markers } } set { locked { _markers = newValue } } }
     var labels: [LabelItem] { get { locked { _labels } } set { locked { _labels = newValue } } }
     var viewSize: CGSize { get { locked { _viewSize } } set { locked { _viewSize = newValue } } }
+    var tourPerformance: Bool { get { locked { _tourPerformance } } set { locked { _tourPerformance = newValue } } }
+    var orbitWorld: [BodyID: [SIMD3<Float>]] { get { locked { _orbitWorld } } set { locked { _orbitWorld = newValue } } }
 
     /// Nice viewing distance for a body (km from its centre).
     static func defaultDistance(_ id: BodyID) -> Double {

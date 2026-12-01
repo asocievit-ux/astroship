@@ -1,6 +1,10 @@
 "ads.banner" = "喜欢 AstroShip 吗？一次性购买即可移除每日广告。";
 "ads.buy" = "购买";
 "ads.buyWithPrice" = "购买（%@）";
+"ads.closeGuideBody" = "接下来会显示广告。点按顶部较大的 × 即可关闭广告并返回 AstroShip。";
+"ads.closeGuideContinue" = "继续";
+"ads.closeGuideTitle" = "关闭广告";
+"ads.closeHint" = "点按屏幕顶部的 × 即可关闭广告";
 "ads.description" = "一次性购买。打开应用时每天最多一次的广告将不再出现。";
 "ads.learnMore" = "了解详情";
 "ads.priceUnavailable" = "无法加载价格，请检查网络。";

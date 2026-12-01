@@ -219,13 +219,49 @@ final class AppModel: ObservableObject {
         guard let v = renderer.view else { return }
         v.isPlaying = on
         v.rendersContinuously = on
-        if on { v.preferredFramesPerSecond = 60 }
+        if on { applyFrameBudget() }
+    }
+
+    /// Tour targets a stable 30 fps (60 was often missed and felt uneven). 2× MSAA
+    /// during the tour cuts fill-rate vs the usual 4×.
+    func applyFrameBudget() {
+        guard let v = renderer.view else { return }
+        let tour = touring
+        v.preferredFramesPerSecond = tour ? 30 : 60
+        v.antialiasingMode = tour ? .multisampling2X : .multisampling4X
+        viewer.tourPerformance = tour
     }
 
     /// Tap on the 3D view: nearest body within a generous hit area. Returns false if nothing is near.
     @discardableResult
     func handleTap(at p: CGPoint) -> Bool {
         guard let id = TapPicker.pick(at: p, markers: viewer.markers, focus: viewer.focus) else { return false }
+        select(id)
+        return true
+    }
+
+    /// When solar-orbit lines are visible, a generous tap near a projected polyline
+    /// flies to that body (same picker flight). Body taps must be tried first.
+    @discardableResult
+    func handleOrbitTap(at p: CGPoint) -> Bool {
+        guard options.orbits, mode == .heliocentric, !touring else { return false }
+        let size = viewer.viewSize
+        var pieces: [BodyID: [[SIMD2<Double>]]] = [:]
+        for (id, pts) in viewer.orbitWorld {
+            var segs: [[SIMD2<Double>]] = []
+            var cur: [SIMD2<Double>] = []
+            for pt in pts {
+                if let (sp, _) = renderer.project(pt, viewSize: size) {
+                    cur.append(SIMD2(Double(sp.x), Double(sp.y)))
+                } else if !cur.isEmpty {
+                    segs.append(cur)
+                    cur = []
+                }
+            }
+            if !cur.isEmpty { segs.append(cur) }
+            if !segs.isEmpty { pieces[id] = segs }
+        }
+        guard let id = OrbitHit.nearest(tap: SIMD2(Double(p.x), Double(p.y)), pieces: pieces) else { return false }
         select(id)
         return true
     }
@@ -261,6 +297,7 @@ final class AppModel: ObservableObject {
         options.trails = false
         options.belt = true
         options.comets = true
+        applyFrameBudget()
     }
 
     /// A tap (or the sleep timer) ends the tour. Finished tours return to the opening view.
@@ -301,6 +338,7 @@ final class AppModel: ObservableObject {
             orbitDisplayBeforeTour = nil
             setOrbitDisplay(d)
         }
+        applyFrameBudget()
     }
 
     func select(_ id: BodyID) {

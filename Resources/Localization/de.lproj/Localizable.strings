@@ -1,6 +1,10 @@
 "ads.banner" = "Gefällt dir AstroShip? Entferne die tägliche Werbung mit einem Einmalkauf.";
 "ads.buy" = "Kaufen";
 "ads.buyWithPrice" = "Kaufen (%@)";
+"ads.closeGuideBody" = "Als Nächstes erscheint eine Werbung. Tippe oben auf das große ×, um sie zu schließen und zu AstroShip zurückzukehren.";
+"ads.closeGuideContinue" = "Weiter";
+"ads.closeGuideTitle" = "Werbung schließen";
+"ads.closeHint" = "Schließe die Werbung mit dem × oben auf dem Bildschirm";
 "ads.description" = "Einmaliger Kauf. Die Anzeige, die höchstens einmal am Tag beim Öffnen erscheint, entfällt.";
 "ads.learnMore" = "Details";
 "ads.priceUnavailable" = "Preis konnte nicht geladen werden. Prüfe die Verbindung.";

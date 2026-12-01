@@ -11,6 +11,16 @@ struct ContentView: View {
         ZStack {
             SolarSceneView(model: model)
                 .ignoresSafeArea()
+            if model.viewing, store.premiumNoticeVisible {
+                VStack {
+                    PremiumBanner()
+                        .padding(.horizontal, 22)
+                        .padding(.top, 16)
+                    Spacer()
+                }
+                .transition(.opacity)
+                .zIndex(4)
+            }
             if !model.viewing {
                 VStack(spacing: 10) {
                     TopBar().fitWidth()
@@ -60,6 +70,7 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.25), value: model.viewing)
         .animation(.easeInOut(duration: 0.6), value: model.sleepMessageVisible)
         .animation(.easeInOut(duration: 0.8), value: model.arrivalNameVisible)
+        .animation(.easeInOut(duration: 0.35), value: store.premiumNoticeVisible)
         #if os(iOS)
         .statusBarHidden(model.viewing)
         #endif

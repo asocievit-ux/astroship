@@ -1,6 +1,10 @@
 "ads.banner" = "Gillar du AstroShip? Ta bort den dagliga annonsen med ett engångsköp.";
 "ads.buy" = "Köp";
 "ads.buyWithPrice" = "Köp (%@)";
+"ads.closeGuideBody" = "Nästa skärm är en annons. Tryck på det stora × uppe till för att stänga den och återgå till AstroShip.";
+"ads.closeGuideContinue" = "Fortsätt";
+"ads.closeGuideTitle" = "Stäng annonsen";
+"ads.closeHint" = "Stäng annonsen med × högst upp på skärmen";
 "ads.description" = "Engångsköp. Annonsen som visas högst en gång om dagen när appen öppnas försvinner.";
 "ads.learnMore" = "Detaljer";
 "ads.priceUnavailable" = "Kunde inte läsa in priset. Kontrollera anslutningen.";

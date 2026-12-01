@@ -48,6 +48,8 @@ final class AppOpenCoordinator: NSObject, FullScreenContentDelegate {
             guard !model.interacted, !store.adsRemoved else { return }
             loaded.fullScreenContentDelegate = self
             ad = loaded
+            await AdCloseGuide.presentBriefly()
+            guard !model.interacted, !store.adsRemoved else { return }
             loaded.present(from: nil)
         } catch {
             ad = nil
@@ -76,9 +78,11 @@ final class AppOpenCoordinator: NSObject, FullScreenContentDelegate {
     func adWillPresentFullScreenContent(_ ad: FullScreenPresentingAd) {
         didPresentAd = true
         AdSchedule.markShown(day: AdSchedule.dayString(Date()))
+        AdCloseGuide.showHint()
     }
 
     func adDidDismissFullScreenContent(_ ad: FullScreenPresentingAd) {
+        AdCloseGuide.hide()
         let show = AdPolicy.offerAfterDismissedAd(presented: didPresentAd, failed: false, adsRemoved: store?.adsRemoved ?? true)
         didPresentAd = false
         self.ad = nil
@@ -86,6 +90,7 @@ final class AppOpenCoordinator: NSObject, FullScreenContentDelegate {
     }
 
     func ad(_ ad: FullScreenPresentingAd, didFailToPresentFullScreenContentWithError error: Error) {
+        AdCloseGuide.hide()
         didPresentAd = false
         self.ad = nil
     }

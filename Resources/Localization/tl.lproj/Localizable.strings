@@ -1,6 +1,10 @@
 "ads.banner" = "Gusto mo ba ang AstroShip? Alisin ang araw-araw na ad sa isang bili.";
 "ads.buy" = "Bilhin";
 "ads.buyWithPrice" = "Bilhin (%@)";
+"ads.closeGuideBody" = "Ang susunod na screen ay isang ad. I-tap ang malaking × sa itaas para isara ito at bumalik sa AstroShip.";
+"ads.closeGuideContinue" = "Magpatuloy";
+"ads.closeGuideTitle" = "Isara ang ad";
+"ads.closeHint" = "Isara ang ad gamit ang × sa itaas ng screen";
 "ads.description" = "Isang beses na bili. Hindi na lalabas ang ad na lumalabas nang hanggang isang beses kada araw pagbukas ng app.";
 "ads.learnMore" = "Detalye";
 "ads.priceUnavailable" = "Hindi ma-load ang presyo. Tingnan ang koneksyon.";

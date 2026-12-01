@@ -1,6 +1,10 @@
 "ads.banner" = "AstroShip vous plaît ? Supprimez la pub quotidienne avec un achat unique.";
 "ads.buy" = "Acheter";
 "ads.buyWithPrice" = "Acheter (%@)";
+"ads.closeGuideBody" = "L’écran suivant est une publicité. Appuyez sur le grand × en haut pour la fermer et revenir à AstroShip.";
+"ads.closeGuideContinue" = "Continuer";
+"ads.closeGuideTitle" = "Fermer la publicité";
+"ads.closeHint" = "Fermez la publicité avec le × en haut de l’écran";
 "ads.description" = "Achat unique. La publicité affichée au plus une fois par jour à l'ouverture n'apparaîtra plus.";
 "ads.learnMore" = "Détails";
 "ads.priceUnavailable" = "Impossible de charger le prix. Vérifiez la connexion.";
