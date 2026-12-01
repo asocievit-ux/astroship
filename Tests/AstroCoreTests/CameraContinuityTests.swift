@@ -112,15 +112,26 @@ final class CameraContinuityTests: XCTestCase {
             let to = ScenicFraming.tourStopPose(id: moon, state: st, distanceKm: d)
             let from = CameraPose(position: st[.earth] + V3(0, 0, 4e6), lookAt: st[.earth], up: V3(0, 0, 1))
             let T = TourFlight.duration(from: from, to: to)
-            // Last second of the flight, every 0.1 s.
-            for k in 0...10 {
-                let time = T - 1 + Double(k) * 0.1
-                let pose = TourFlight.interpolate(from: from, to: to, t: time / T, duration: T)
+            let arrivalDist = max(length(to.position - st[moon]), 1)
+            // Look is already on the moon for the whole last second.
+            let late = TourFlight.interpolate(from: from, to: to, t: (T - 0.5) / T, duration: T)
+            XCTAssertEqual(length(late.lookAt - st[moon]), 0, accuracy: 1, "\(moon) look not settled in the last 0.5 s")
+            // Visual final approach: once the camera is close to the arrival pose
+            // (within a few arrival distances), the parent stays inside the FOV.
+            // The last wall-clock second of a 9 AU hop is still far from the moon.
+            var sawClose = false
+            for k in 0...40 {
+                let u = 0.80 + 0.20 * Double(k) / 40
+                let pose = TourFlight.interpolate(from: from, to: to, t: u, duration: T)
+                let dist = length(pose.position - to.position)
+                guard dist <= 5 * arrivalDist else { continue }
+                sawClose = true
                 let look = normalize(pose.lookAt - pose.position)
                 let parentAng = acos(min(1, max(-1, dot(look, normalize(st[parent] - pose.position)))))
                 XCTAssertLessThan(parentAng, halfFov + 8 * .pi / 180,
-                                  "\(moon): parent not in frame at t=\(time / T)")
+                                  "\(moon): parent not in frame at u=\(u), dist=\(dist)")
             }
+            XCTAssertTrue(sawClose, "\(moon): never entered the close-approach window")
             // Arrival itself is the tighter tour-stop framing.
             let look = normalize(to.lookAt - to.position)
             let parentAng = acos(min(1, max(-1, dot(look, normalize(st[parent] - to.position)))))
