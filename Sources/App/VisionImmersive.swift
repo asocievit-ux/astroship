@@ -269,35 +269,54 @@ struct SolarImmersiveView: View {
         return try? MeshResource.generate(from: [d])
     }
 
+    static func appendStars(from raw: UnsafeRawBufferPointer, count: Int, stride: Int,
+                            positions: inout [SIMD3<Float>], uvs: inout [SIMD2<Float>],
+                            indices: inout [UInt32]) {
+        for s in 0..<count {
+            let o = s * stride
+            let x: Float = raw.loadUnaligned(fromByteOffset: o, as: Float.self)
+            let y: Float = raw.loadUnaligned(fromByteOffset: o + 4, as: Float.self)
+            let z: Float = raw.loadUnaligned(fromByteOffset: o + 8, as: Float.self)
+            let mag: Float = raw.loadUnaligned(fromByteOffset: o + 12, as: Float.self)
+            let dir = simd_normalize(SIMD3<Float>(x, y, z))
+            let expo = Float(-0.11) * (mag - 6)
+            let size = Float(0.0011) * powf(10, expo) * skyRadius
+            var up = SIMD3<Float>(0, 0, 1)
+            if abs(simd_dot(up, dir)) > 0.95 { up = SIMD3<Float>(1, 0, 0) }
+            let e1 = simd_normalize(simd_cross(up, dir)) * size
+            let e2 = simd_normalize(simd_cross(dir, e1)) * size
+            let c = dir * (skyRadius * 0.985)
+            let base = UInt32(positions.count)
+            positions.append(c - e1 - e2)
+            positions.append(c + e1 - e2)
+            positions.append(c + e1 + e2)
+            positions.append(c - e1 + e2)
+            uvs.append(SIMD2<Float>(0, 0))
+            uvs.append(SIMD2<Float>(1, 0))
+            uvs.append(SIMD2<Float>(1, 1))
+            uvs.append(SIMD2<Float>(0, 1))
+            indices.append(base)
+            indices.append(base &+ 1)
+            indices.append(base &+ 2)
+            indices.append(base)
+            indices.append(base &+ 2)
+            indices.append(base &+ 3)
+        }
+    }
+
     static func starFieldEntity() -> Entity? {
         guard let url = Bundle.main.url(forResource: "stars", withExtension: "bin", subdirectory: "Data"),
               let data = try? Data(contentsOf: url) else { return nil }
         let stride = 20
         let n = data.count / stride
-        var pos: [SIMD3<Float>] = [], uv: [SIMD2<Float>] = [], idx: [UInt32] = []
-        pos.reserveCapacity(n * 4); uv.reserveCapacity(n * 4); idx.reserveCapacity(n * 6)
-        data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
-            for s in 0..<n {
-                let o = s * stride
-                let x = raw.loadUnaligned(fromByteOffset: o, as: Float.self)
-                let y = raw.loadUnaligned(fromByteOffset: o + 4, as: Float.self)
-                let z = raw.loadUnaligned(fromByteOffset: o + 8, as: Float.self)
-                let mag = raw.loadUnaligned(fromByteOffset: o + 12, as: Float.self)
-                let dir = simd_normalize(SIMD3<Float>(x, y, z))
-                let expo: Float = -0.11 * (mag - 6)
-                let size: Float = 0.0011 * powf(10, expo) * skyRadius
-                var up = SIMD3<Float>(0, 0, 1)
-                if abs(simd_dot(up, dir)) > 0.95 { up = SIMD3<Float>(1, 0, 0) }
-                let e1 = simd_normalize(simd_cross(up, dir)) * size
-                let e2 = simd_normalize(simd_cross(dir, e1)) * size
-                let c = dir * (skyRadius * 0.985)
-                let base = UInt32(pos.count)
-                let corners = [c - e1 - e2, c + e1 - e2, c + e1 + e2, c - e1 + e2]
-                let uvs: [SIMD2<Float>] = [[0, 0], [1, 0], [1, 1], [0, 1]]
-                pos.append(contentsOf: corners)
-                uv.append(contentsOf: uvs)
-                idx += [base, base + 1, base + 2, base, base + 2, base + 3]
-            }
+        var pos: [SIMD3<Float>] = []
+        var uv: [SIMD2<Float>] = []
+        var idx: [UInt32] = []
+        pos.reserveCapacity(n * 4)
+        uv.reserveCapacity(n * 4)
+        idx.reserveCapacity(n * 6)
+        data.withUnsafeBytes { raw in
+            appendStars(from: raw, count: n, stride: stride, positions: &pos, uvs: &uv, indices: &idx)
         }
         var d = MeshDescriptor(name: "stars")
         d.positions = MeshBuffers.Positions(pos)
