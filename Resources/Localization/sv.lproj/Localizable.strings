@@ -112,6 +112,7 @@
 "settings.language" = "Språk";
 "settings.moons" = "Månar";
 "settings.music" = "Musik";
+"settings.ufo" = "UFO-läge";
 "settings.scaleNote" = "Storlekar och avstånd är skalenliga, så planeterna är små jämfört med rymden mellan dem. Tryck nära en himlakropp eller välj den i listan för att flyga dit.";
 "settings.title" = "Inställningar";
 "settings.version" = "Version";

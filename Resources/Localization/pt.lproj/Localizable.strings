@@ -112,6 +112,7 @@
 "settings.language" = "Idioma";
 "settings.moons" = "Satélites";
 "settings.music" = "Música";
+"settings.ufo" = "Modo OVNI";
 "settings.scaleNote" = "Tamanhos e distâncias estão em escala real, por isso os planetas são minúsculos comparados ao espaço entre eles. Toque perto de um astro ou escolha-o na lista para voar até lá.";
 "settings.title" = "Ajustes";
 "settings.version" = "Versão";

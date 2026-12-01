@@ -112,6 +112,7 @@
 "settings.language" = "Language";
 "settings.moons" = "Moons";
 "settings.music" = "Music";
+"settings.ufo" = "UFO mode";
 "settings.scaleNote" = "Sizes and distances are true to scale, so planets are tiny next to the space between them. Tap near a body, or pick one from the list, to fly there.";
 "settings.title" = "Settings";
 "settings.version" = "Version";

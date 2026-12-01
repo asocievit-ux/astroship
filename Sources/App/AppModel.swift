@@ -90,6 +90,13 @@ final class AppModel: ObservableObject {
     @Published var showMusic = false   // Settings > Music pushed (screenshot mode)
     @Published var showOrbitMenu = false
     @Published var orbitDisplay: OrbitDisplay = .solar
+    /// Settings > UFO mode. Default off; when on, occasional craft appear in the scene.
+    @Published var ufoMode = false {
+        didSet {
+            viewer.ufoMode = ufoMode
+            UserDefaults.standard.set(ufoMode, forKey: "ufoMode")
+        }
+    }
     @Published var showInfo = true
     /// Viewing mode: every bar and card hidden, only the scene. Any tap brings the controls back.
     @Published var viewing = false
@@ -111,8 +118,12 @@ final class AppModel: ObservableObject {
     init() {
         if let m = FrameMode(rawValue: UserDefaults.standard.integer(forKey: "frameMode")) { mode = m }
         loadOptions()
+        if UserDefaults.standard.object(forKey: "ufoMode") != nil {
+            ufoMode = UserDefaults.standard.bool(forKey: "ufoMode")
+        }
         viewer.mode = mode
         viewer.options = options
+        viewer.ufoMode = ufoMode
         dateText = Fmt.twoLineDate(AstroTime.date(julian: viewer.clock.jd))
         // The date pill normally follows the renderer's snapshots; if none arrive (rendering paused,
         // a slow first frame), keep it ticking from the clock so it is never blank.
@@ -753,7 +764,20 @@ final class AppModel: ObservableObject {
             applyOpeningView()
             viewing = false
             SleepTimer.shared.durationMinutes = 30
+            ufoMode = false
             showSettings = true
+            return
+        case "ufo":
+            // UFO mode on: Sun close enough for a siphon, empty sky around it, bars on.
+            viewing = false
+            showInfo = false
+            ufoMode = true
+            setOrbitDisplay(.none)
+            viewer.focus = .sun; focus = .sun
+            viewer.distanceKm = Catalog.body(.sun).radiusKm * 18
+            viewer.yaw = 0.35
+            viewer.pitch = 0.22
+            setRate(1)
             return
         case "touropen":
             // A settled tour frame centred on a planet (Jupiter), UI hidden. The live tour

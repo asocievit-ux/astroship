@@ -112,6 +112,7 @@
 "settings.language" = "言語";
 "settings.moons" = "衛星";
 "settings.music" = "音楽";
+"settings.ufo" = "UFOモード";
 "settings.scaleNote" = "大きさも距離も本物の比率なので、惑星は間の空間に比べてとても小さく見えます。天体の近くをタップするか、一覧から選ぶと近くまで飛べます。";
 "settings.title" = "設定";
 "settings.version" = "バージョン";

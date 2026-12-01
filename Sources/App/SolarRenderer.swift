@@ -49,6 +49,7 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
     /// Called on the main queue ~4x per second with the latest ephemeris (for the info panel).
     var onSnapshot: (@MainActor (EphemerisState) -> Void)?
     private var lastSnapshot: CFTimeInterval = 0
+    private let ufos = UFOField()
 
     init(state: ViewerState) {
         self.state = state
@@ -90,6 +91,8 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         }
         skyRoot.simdOrientation = Mat3.identity.sceneQuaternion   // ecliptic axes
         scene.rootNode.addChildNode(skyRoot)
+        ufos.root.renderingOrder = 18
+        scene.rootNode.addChildNode(ufos.root)
 
         let ambient = SCNNode()
         ambient.light = SCNLight()
@@ -667,6 +670,11 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         let items = LabelLayout.compute(renderer: self, state: st, cameraPos: camPos, options: options, focus: state.focus)
         state.labels = items
         state.markers = items.map { ScreenMarker(id: $0.id, point: $0.point, radius: $0.radius) }
+
+        let ufoDemo = ProcessInfo.processInfo.arguments.contains("ufo")
+            && ProcessInfo.processInfo.arguments.contains("-shot")
+        ufos.update(enabled: state.ufoMode, now: now, focusKm: focusKm, cameraKm: camEcl,
+                    sunKm: st[.sun], focusRadius: Catalog.body(state.focus).radiusKm, demo: ufoDemo)
 
         if now - lastSnapshot > 0.25 {
             lastSnapshot = now

@@ -112,6 +112,7 @@
 "settings.language" = "שפה";
 "settings.moons" = "ירחים";
 "settings.music" = "מוזיקה";
+"settings.ufo" = "מצב עב\"מים";
 "settings.scaleNote" = "הגדלים והמרחקים בקנה מידה אמיתי, ולכן כוכבי הלכת זעירים לעומת המרחק ביניהם. הקישו ליד גרם שמיים או בחרו אותו ברשימה כדי לטוס אליו.";
 "settings.title" = "הגדרות";
 "settings.version" = "גרסה";

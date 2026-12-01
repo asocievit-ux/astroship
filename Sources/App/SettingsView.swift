@@ -51,6 +51,12 @@ struct SettingsView: View {
                           }
                         }
                     }
+                    Toggle(isOn: $model.ufoMode) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "sparkle").foregroundStyle(.secondary).frame(width: 22)
+                            Text(L("settings.ufo"))
+                        }
+                    }
                 }
                 Section {
                     Text(L("settings.scaleNote")).font(.footnote).foregroundStyle(.secondary)

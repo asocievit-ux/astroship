@@ -78,6 +78,7 @@ final class ViewerState: @unchecked Sendable {
     private var _tourFlyHold: Double?
     private var _lastTourPose: CameraPose?
     private var _mode: FrameMode = .heliocentric
+    private var _ufoMode = false
     private var _options = DisplayOptions()
     private var _markers: [ScreenMarker] = []
     private var _labels: [LabelItem] = []
@@ -175,6 +176,7 @@ final class ViewerState: @unchecked Sendable {
     var fly: FlyTransition? { get { locked { _fly } } set { locked { _fly = newValue } } }
     var approachFly: ApproachFly? { get { locked { _approachFly } } set { locked { _approachFly = newValue } } }
     var mode: FrameMode { get { locked { _mode } } set { locked { _mode = newValue } } }
+    var ufoMode: Bool { get { locked { _ufoMode } } set { locked { _ufoMode = newValue } } }
     var options: DisplayOptions { get { locked { _options } } set { locked { _options = newValue } } }
     var markers: [ScreenMarker] { get { locked { _markers } } set { locked { _markers = newValue } } }
     var labels: [LabelItem] { get { locked { _labels } } set { locked { _labels = newValue } } }
