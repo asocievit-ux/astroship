@@ -34,6 +34,21 @@ struct BodyInfo {
     var periodDays: Double?
 }
 
+/// What the tornado menu selects: galactic helix trails, Sun-centred ellipses, or no lines.
+enum OrbitDisplay: Int {
+    case solar = 0
+    case helix = 1
+    case none = 2
+
+    var titleKey: String {
+        switch self {
+        case .helix: return "frame.helix"
+        case .solar: return "frame.solarOrbit"
+        case .none: return "frame.noOrbit"
+        }
+    }
+}
+
 @MainActor
 final class AppModel: ObservableObject {
     let viewer = ViewerState()
@@ -74,12 +89,17 @@ final class AppModel: ObservableObject {
     @Published var showMusic = false   // Settings > Music pushed (screenshot mode)
     @Published var showTourMusic = false
     @Published var showOrbitMenu = false
+    @Published var orbitDisplay: OrbitDisplay = .solar
     @Published var showInfo = true
     /// Viewing mode: every bar and card hidden, only the scene. Any tap brings the controls back.
     @Published var viewing = false
     /// Brief on-screen note shown when Sleep mode starts (about 10 seconds, then fades).
     @Published var sleepMessageVisible = false
     private var sleepMessageTask: Task<Void, Never>?
+    /// Subtle top-leading body name shown on arrival (tour and picker), then faded out.
+    @Published var arrivalName = ""
+    @Published var arrivalNameVisible = false
+    private var arrivalNameTask: Task<Void, Never>?
     /// Km travelled through the galaxy since the app was opened (real time).
     @Published var travelledKm = 0.0
     private let openedAt = Date()
@@ -108,6 +128,7 @@ final class AppModel: ObservableObject {
             applyScreenshot(args[i + 1])
         } else {
             applyColdStart()
+            restoreOrbitDisplay()
         }
     }
 
@@ -267,6 +288,7 @@ final class AppModel: ObservableObject {
         }
         tour.stop()
         touring = false
+        hideArrivalName()
         viewer.customPose = nil
         viewer.scenicShot = nil
         viewer.scenicDrift = 0
@@ -282,6 +304,7 @@ final class AppModel: ObservableObject {
     func select(_ id: BodyID) {
         if touring { endTour(finished: false) }
         showOrbitMenu = false
+        hideArrivalName()
         // Capture the current (possibly locked) pose, then fly a rocket-nose approach
         // that eases out to the wide picker framing. Do not snap via releaseLockedCamera first.
         viewer.beginApproach(to: id)
@@ -402,15 +425,58 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Top-bar tornado menu: show the galactic helix trails, or the Sun-centred orbit ellipses.
-    func setOrbitDisplay(_ mode: FrameMode) {
-        self.mode = mode
-        if mode == .galactic {
+    /// Top-bar tornado menu: helical trails, Sun-centred ellipses, or no orbit lines.
+    func setOrbitDisplay(_ display: OrbitDisplay) {
+        orbitDisplay = display
+        UserDefaults.standard.set(display.rawValue, forKey: "orbitDisplay")
+        switch display {
+        case .helix:
+            mode = .galactic
             options.trails = true
-        } else {
+        case .solar:
+            mode = .heliocentric
             options.orbits = true
+        case .none:
+            options.orbits = false
+            options.trails = false
         }
         showOrbitMenu = false
+    }
+
+    /// Restore a persisted "no orbits" choice after a cold start without changing the launch framing.
+    private func restoreOrbitDisplay() {
+        let d = UserDefaults.standard
+        if d.object(forKey: "orbitDisplay") != nil,
+           let saved = OrbitDisplay(rawValue: d.integer(forKey: "orbitDisplay")) {
+            orbitDisplay = saved
+            if saved == .none {
+                options.orbits = false
+                options.trails = false
+            }
+        } else {
+            orbitDisplay = (mode == .galactic) ? .helix : .solar
+        }
+    }
+
+    /// Brief, soft body name in the top leading corner on arrival. `hold` keeps it for screenshots.
+    func showArrivalName(for id: BodyID, hold: Bool = false) {
+        arrivalNameTask?.cancel()
+        arrivalName = id.localizedName
+        withAnimation(.easeIn(duration: 0.7)) { arrivalNameVisible = true }
+        guard !hold else { return }
+        arrivalNameTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_200_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 1.1)) { arrivalNameVisible = false }
+        }
+    }
+
+    func hideArrivalName() {
+        arrivalNameTask?.cancel()
+        arrivalNameTask = nil
+        if arrivalNameVisible {
+            withAnimation(.easeOut(duration: 0.4)) { arrivalNameVisible = false }
+        }
     }
 
     // MARK: Time
@@ -467,13 +533,20 @@ final class AppModel: ObservableObject {
                         orbitalSpeed: body.kind == .star ? 0 : orbital, galacticSpeed: gal,
                         periodDays: Catalog.periodDays(id, jd: jd))
         if focus != id { focus = id }
+        if let arrived = viewer.takePendingArrival() {
+            showArrivalName(for: arrived)
+        }
     }
 
     /// Settings' single "Orbits" switch: helix trails in the galactic mode, orbit ellipses in the
     /// heliocentric one.
     var orbitsShown: Bool {
         get { mode == .galactic ? options.trails : options.orbits }
-        set { if mode == .galactic { options.trails = newValue } else { options.orbits = newValue } }
+        set {
+            if mode == .galactic { options.trails = newValue } else { options.orbits = newValue }
+            orbitDisplay = newValue ? (mode == .galactic ? .helix : .solar) : .none
+            UserDefaults.standard.set(orbitDisplay.rawValue, forKey: "orbitDisplay")
+        }
     }
 
     // MARK: Options persistence
@@ -517,7 +590,7 @@ final class AppModel: ObservableObject {
         case "helix":
             applyOpeningView()
             viewing = false
-            setOrbitDisplay(.galactic)
+            setOrbitDisplay(.helix)
             return
         case "solarorbit":
             viewer.focus = .sun; focus = .sun
@@ -526,7 +599,7 @@ final class AppModel: ObservableObject {
             viewer.pitch = 0.72
             viewing = false
             showInfo = false
-            setOrbitDisplay(.heliocentric)
+            setOrbitDisplay(.solar)
             return
         case "orbitmenu":
             viewer.focus = .sun; focus = .sun
@@ -535,8 +608,47 @@ final class AppModel: ObservableObject {
             viewer.pitch = 0.72
             viewing = false
             showInfo = false
-            setOrbitDisplay(.heliocentric)
+            setOrbitDisplay(.solar)
             showOrbitMenu = true
+            return
+        case "orbitnone":
+            viewer.focus = .sun; focus = .sun
+            viewer.distanceKm = 1.25e9
+            viewer.yaw = 0.45
+            viewer.pitch = 0.72
+            viewing = false
+            showInfo = false
+            setOrbitDisplay(.none)
+            return
+        case "orbitmenunone":
+            viewer.focus = .sun; focus = .sun
+            viewer.distanceKm = 1.25e9
+            viewer.yaw = 0.45
+            viewer.pitch = 0.72
+            viewing = false
+            showInfo = false
+            setOrbitDisplay(.none)
+            showOrbitMenu = true
+            return
+        case "tourname":
+            // Settled tour stop, UI hidden, arrival name held in the top leading corner.
+            startTour(course: [.scenic(.jupiter)])
+            viewing = true
+            showArrivalName(for: .jupiter, hold: true)
+            return
+        case "pickname":
+            // Arrived picker framing of Saturn with the soft name held visible (bars on).
+            viewing = false
+            showInfo = false
+            mode = .heliocentric
+            options.orbits = false
+            options.trails = false
+            let st = Ephemeris.state(jd: viewer.clock.jd)
+            let d = ViewerState.arrivalDistance(.saturn, viewSize: viewer.viewSize)
+            let pose = ScenicFraming.arrivalPose(focus: st[.saturn], sun: st[.sun], distanceKm: d)
+            seedOrbit(from: pose, focus: .saturn)
+            setRate(1)
+            showArrivalName(for: .saturn, hold: true)
             return
         case "galaxy":
             showGalaxy = true

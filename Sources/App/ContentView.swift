@@ -37,9 +37,29 @@ struct ContentView: View {
                 .transition(.opacity)
                 .zIndex(1)
             }
+            if model.arrivalNameVisible, !model.arrivalName.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    if !model.viewing {
+                        Color.clear.frame(height: 62)
+                    }
+                    Text(model.arrivalName)
+                        .font(.subheadline.weight(.light))
+                        .foregroundStyle(Color.white.opacity(0.62))
+                        .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
+                        .padding(.top, model.viewing ? 14 : 0)
+                        .padding(.horizontal, 22)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+                .zIndex(2)
+                .accessibilityHidden(true)
+            }
         }
         .animation(.easeInOut(duration: 0.25), value: model.viewing)
         .animation(.easeInOut(duration: 0.6), value: model.sleepMessageVisible)
+        .animation(.easeInOut(duration: 0.8), value: model.arrivalNameVisible)
         #if os(iOS)
         .statusBarHidden(model.viewing)
         #endif
@@ -174,13 +194,16 @@ struct ModeToggle: View {
     var embedded = false
 
     var body: some View {
-        let galactic = model.mode == .galactic
+        let display = model.orbitDisplay
         let btn = Button { model.showOrbitMenu.toggle() } label: {
             Group {
-                if galactic {
+                switch display {
+                case .helix:
                     Image(systemName: "tornado").font(.system(size: 16, weight: .regular))
-                } else {
+                case .solar:
                     SaturnGlyph(ring: Color.black.opacity(0.9))
+                case .none:
+                    Image(systemName: "circle.slash").font(.system(size: 16, weight: .regular))
                 }
             }
             .frame(width: 36, height: 34)
@@ -188,7 +211,7 @@ struct ModeToggle: View {
             .background(Color.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .accessibilityLabel(L("frame.orbitDisplay"))
-        .accessibilityValue(galactic ? L("frame.helix") : L("frame.solarOrbit"))
+        .accessibilityValue(L(display.titleKey))
         .overlay(alignment: .topTrailing) {
             if model.showOrbitMenu {
                 OrbitDisplayMenu()
@@ -206,19 +229,20 @@ struct OrbitDisplayMenu: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            row(.galactic, "tornado", L("frame.helix"))
-            row(.heliocentric, nil, L("frame.solarOrbit"))
+            row(.helix, "tornado", L("frame.helix"))
+            row(.solar, nil, L("frame.solarOrbit"))
+            row(.none, "circle.slash", L("frame.noOrbit"))
         }
         .padding(.vertical, 6)
-        .frame(minWidth: 220)
+        .frame(minWidth: 280)
         .glass()
         .shadow(color: .black.opacity(0.45), radius: 16, y: 6)
         .accessibilityLabel(L("frame.orbitDisplay"))
     }
 
-    private func row(_ mode: FrameMode, _ icon: String?, _ title: String) -> some View {
-        let on = model.mode == mode
-        return Button { model.setOrbitDisplay(mode) } label: {
+    private func row(_ display: OrbitDisplay, _ icon: String?, _ title: String) -> some View {
+        let on = model.orbitDisplay == display
+        return Button { model.setOrbitDisplay(display) } label: {
             HStack(spacing: 10) {
                 Group {
                     if let icon {

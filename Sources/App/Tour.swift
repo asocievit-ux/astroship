@@ -73,7 +73,7 @@ enum TourLeg: Equatable {
 
 @MainActor
 final class TourDirector {
-    static let stopSeconds = 60.0
+    static let stopSeconds = 22.0
     private weak var model: AppModel?
     private var timer: Timer?
     private var index = 0
@@ -154,6 +154,7 @@ final class TourDirector {
         let st = Ephemeris.state(jd: model.viewer.clock.jd)
         let dest = pose(leg, state: st, drift: 0)
         if flying, let current = currentPose(state: st) {
+            model.hideArrivalName()
             flyFrom = current
             flyTo = dest
             flyStart = CACurrentMediaTime()
@@ -167,6 +168,7 @@ final class TourDirector {
                 apply(dest, focus: leg.focus)
                 if case .stop = leg { seedOrbit(dest, focus: leg.focus) }
             }
+            model.showArrivalName(for: leg.focus)
         }
         yaw0 = model.viewer.yaw
     }
@@ -194,6 +196,8 @@ final class TourDirector {
                     if case .stop = leg { seedOrbit(b, focus: leg.focus) }
                 }
                 yaw0 = model.viewer.yaw
+                stopStart = now   // 22 s hold starts on arrival, not when the fly began
+                model.showArrivalName(for: leg.focus)
             } else {
                 apply(TourFlight.interpolate(from: a, to: b, t: u), focus: leg.focus)
             }
@@ -215,7 +219,7 @@ final class TourDirector {
         }
     }
 
-    /// About 2° per second (~120° over a one-minute stop), never easing to a halt.
+    /// About 2° per second (~44° over a 22-second stop), never easing to a halt.
     private static let settledOrbitRate = 2.0 * .pi / 180
 
     private func settledPose(_ leg: TourLeg, state: EphemerisState, t: Double) -> CameraPose {
@@ -301,7 +305,7 @@ final class TourDirector {
     }
 
     /// Settled cinematic shot: let the renderer recompute the pose from the ephemeris each
-    /// frame (same path as launch compositions), with a slow drift over the minute.
+    /// frame (same path as launch compositions), with a slow drift over the stop.
     private func applyScenic(_ shot: ScenicShot, drift: Double) {
         guard let model else { return }
         model.viewer.focus = ScenicFraming.focus(of: shot)

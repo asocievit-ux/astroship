@@ -61,6 +61,7 @@
 "credits.body" = "Die Positionen werden auf dem Gerät aus veröffentlichten Bahntheorien berechnet. Die Galaxienkarte ist eine Illustration, kein Foto.";
 "frame.galaxy" = "Galaxis";
 "frame.helix" = "Spiralbahnen";
+"frame.noOrbit" = "Keine Bahnen";
 "frame.orbitDisplay" = "Bahnanzeige";
 "frame.solarOrbit" = "Sonnenbahnen";
 "frame.sun" = "Sonne";

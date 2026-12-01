@@ -61,6 +61,7 @@
 "credits.body" = "Kinakalkula sa device ang mga posisyon mula sa nailathalang teorya ng orbit. Ang mapa ng galaxy ay ilustrasyon, hindi litrato.";
 "frame.galaxy" = "Galaxy";
 "frame.helix" = "Mga spiral na orbit";
+"frame.noOrbit" = "Walang orbit";
 "frame.orbitDisplay" = "Pagpakita ng orbit";
 "frame.solarOrbit" = "Mga orbit sa Araw";
 "frame.sun" = "Araw";

@@ -61,6 +61,7 @@
 "credits.body" = "As posições são calculadas no aparelho a partir de teorias orbitais publicadas. O mapa da galáxia é uma ilustração, não uma fotografia.";
 "frame.galaxy" = "Galáxia";
 "frame.helix" = "Órbitas helicoidais";
+"frame.noOrbit" = "Sem órbitas";
 "frame.orbitDisplay" = "Exibição das órbitas";
 "frame.solarOrbit" = "Órbitas solares";
 "frame.sun" = "Solar";

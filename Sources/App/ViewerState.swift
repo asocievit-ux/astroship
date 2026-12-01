@@ -55,6 +55,7 @@ final class ViewerState: @unchecked Sendable {
     private var _scenicCenterOnBody = false
     private var _fly: FlyTransition?
     private var _approachFly: ApproachFly?
+    private var _pendingArrival: BodyID?
     private var _mode: FrameMode = .heliocentric
     private var _options = DisplayOptions()
     private var _markers: [ScreenMarker] = []
@@ -173,6 +174,15 @@ final class ViewerState: @unchecked Sendable {
             _fly = nil
             _customPose = nil
             _scenicShot = nil
+            _pendingArrival = id
+        }
+    }
+
+    func takePendingArrival() -> BodyID? {
+        locked {
+            let id = _pendingArrival
+            _pendingArrival = nil
+            return id
         }
     }
 

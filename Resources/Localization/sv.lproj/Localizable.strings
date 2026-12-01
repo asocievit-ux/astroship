@@ -61,6 +61,7 @@
 "credits.body" = "Positionerna beräknas på enheten utifrån publicerade banteorier. Galaxkartan är en illustration, inte ett foto.";
 "frame.galaxy" = "Galax";
 "frame.helix" = "Spiralbanor";
+"frame.noOrbit" = "Inga banor";
 "frame.orbitDisplay" = "Visning av banor";
 "frame.solarOrbit" = "Solbanor";
 "frame.sun" = "Sol";
