@@ -14,6 +14,8 @@ public enum TourFlight {
     /// looking at the (live) target almost immediately, with the last stretch easing out.
     public static func approach(from: CameraPose, to: CameraPose, t: Double) -> CameraPose {
         let u = min(max(t, 0), 1)
+        if u >= 1 { return to }
+        if u <= 0 { return from }
         let span = max(length(to.position - from.position), 1)
         // Progress along the segment: long flights cruise, then ease-out the last stretch;
         // short hops just smooth so we never reverse along the path.
@@ -21,7 +23,7 @@ public enum TourFlight {
         if span <= 460_000 {
             s = smooth(u)
         } else {
-            let remaining = mixDistance(from: span, to: 1, u: u)
+            let remaining = mixDistance(from: span, to: 0, u: u)
             s = min(1, max(0, 1 - remaining / span))
         }
         let pos = mix(from.position, to.position, s)
