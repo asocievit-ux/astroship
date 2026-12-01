@@ -198,7 +198,7 @@ final class TourDirector {
             }
         }
 
-        if debugFlyHold == nil, now - stopStart >= Self.stopSeconds {
+        if debugFlyHold == nil, stopStart > 0, now - stopStart >= Self.stopSeconds {
             index += 1
             if index >= TourLeg.all.count {
                 stop()

@@ -217,6 +217,14 @@ final class AppModel: ObservableObject {
         optionsBeforeTour = options
         playTourMusic()
         tour.start(at: index)
+        // Belt-and-suspenders: if start() returned early (weak model during init),
+        // still lock the first cinematic shot so the opening is not the orbit camera.
+        let i = max(0, min(index, TourLeg.all.count - 1))
+        if case .scenic(let shot) = TourLeg.all[i], viewer.scenicShot == nil, viewer.customPose == nil {
+            viewer.scenicShot = shot
+            viewer.focus = ScenicFraming.focus(of: shot)
+            focus = viewer.focus
+        }
         options.orbits = false
         options.trails = false
         options.belt = true
@@ -518,7 +526,12 @@ final class AppModel: ObservableObject {
             showSettings = true
             return
         case "touropen":
-            startTour(at: 0)
+            // Pin the opening composition directly. startTour() during AppModel.init()
+            // can lose the first frame (TourDirector is created with a weak model).
+            applyLaunchComposition(.saturnMoonClose)
+            viewing = true
+            touring = true
+            playTourMusic()
             return
         case "tourfly":
             viewing = true
