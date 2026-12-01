@@ -65,7 +65,7 @@ final class CameraContinuityTests: XCTestCase {
         let dist = 30_000.0
         let vel = V3(0, 12_000, 0)   // km/s of the target, exaggerated
         let to0 = CameraPose(position: body0 + dir * dist, lookAt: body0, up: V3(0, 0, 1))
-        let T = TourFlight.duration(from: from, to: to0)
+        let T = TourFlight.approachDuration(from: from, to: to0)
         let fps = 60.0
         let n = max(Int((T * fps).rounded(.up)), 2)
         var prev = TourFlight.approach(from: from, to: to0, t: 0, duration: T)
@@ -133,16 +133,27 @@ final class CameraContinuityTests: XCTestCase {
         }
     }
 
-    func testHelixOpeningLooksAlongTheSunsMotion() {
-        let st = Ephemeris.state(jd: 2_461_000)
-        let pose = ScenicFraming.helixOpeningPose(state: st)
-        XCTAssertEqual(length(pose.lookAt - st[.sun]), 0, accuracy: 1)
-        XCTAssertEqual(length(pose.position - st[.sun]), ScenicFraming.helixOpeningDistanceKm, accuracy: 1)
-        let v = normalize(GalacticMotion.velocityEcliptic)
-        let ahead = normalize(st[.sun] - pose.position)
-        // Behind the Sun, looking nearly along +v (2° tip). Not the 16° launch view.
-        XCTAssertGreaterThan(dot(ahead, v), cos(4 * .pi / 180))
-        // The 16° first-launch overview is unchanged and is not this pose.
+    func testPickerEaseOutIsLongerAndStillContinuous() {
+        let from = CameraPose(position: V3(1e8, 4e7, 2e7), lookAt: V3(0, 1e7, 0), up: V3(0, 0, 1))
+        let to = CameraPose(position: V3(20_000, 0, 0), lookAt: V3(0, 0, 0), up: V3(0, 0, 1))
+        let T = TourFlight.approachDuration(from: from, to: to)
+        XCTAssertEqual(T, TourFlight.easeInSeconds + TourFlight.pickerEaseOutSeconds
+                       + TourFlight.cruiseTime(from: from, to: to), accuracy: 1e-12)
+        XCTAssertGreaterThan(TourFlight.pickerEaseOutSeconds, 2)
+        XCTAssertLessThanOrEqual(TourFlight.pickerEaseOutSeconds, 3)
+        // Zero end speed: last 0.05 s covers far less than a mid-cruise 0.05 s.
+        let u0 = (T - TourFlight.pickerEaseOutSeconds - 0.4) / T   // still in cruise
+        let mid = length(TourFlight.approach(from: from, to: to, t: u0 + 0.05 / T, duration: T).position
+                         - TourFlight.approach(from: from, to: to, t: u0, duration: T).position)
+        let late = length(TourFlight.approach(from: from, to: to, t: 1, duration: T).position
+                          - TourFlight.approach(from: from, to: to, t: (T - 0.05) / T, duration: T).position)
+        XCTAssertGreaterThan(mid, late * 4)
+        let end = TourFlight.approach(from: from, to: to, t: 1, duration: T)
+        XCTAssertEqual(length(end.position - to.position), 0, accuracy: 1)
+        XCTAssertEqual(length(end.lookAt - to.lookAt), 0, accuracy: 1)
+    }
+
+    func testLaunchOverviewAnglesStaySixteenDegrees() {
         XCTAssertEqual(ScenicFraming.helixOpeningPitch, 16 * .pi / 180, accuracy: 1e-9)
         let (_, pitch) = ScenicFraming.helixOpeningAngles()
         XCTAssertEqual(pitch, ScenicFraming.helixOpeningPitch, accuracy: 1e-9)

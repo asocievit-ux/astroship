@@ -246,7 +246,7 @@ final class AppModel: ObservableObject {
         touring = true
         optionsBeforeTour = options
         orbitDisplayBeforeTour = orbitDisplay
-        tour.start(course: course, flyToFirst: flyToFirst)   // nil → helix opening + shuffled bodies
+        tour.start(course: course, flyToFirst: flyToFirst)   // nil → shuffled bodies
         // Belt-and-suspenders: if start() returned early (weak model during init),
         // still lock the first cinematic shot so the opening is not the orbit camera.
         if let first = tour.course.first, case .scenic(let shot) = first,
@@ -257,13 +257,10 @@ final class AppModel: ObservableObject {
             focus = viewer.focus
         }
         // Trails / rate / frame mode for the first leg are applied by TourDirector.begin.
-        // Do not force trails off here — that would hide the helix opening.
-        if tour.course.first?.isHelixOpening != true {
-            options.orbits = false
-            options.trails = false
-            options.belt = true
-            options.comets = true
-        }
+        options.orbits = false
+        options.trails = false
+        options.belt = true
+        options.comets = true
     }
 
     /// A tap (or the sleep timer) ends the tour. Finished tours return to the opening view.
@@ -778,8 +775,9 @@ final class AppModel: ObservableObject {
             showSettings = true
             return
         case "tourhelix":
-            // Fixed tour opening: galactic helix, 1 month/s, Sun centred, chrome hidden.
-            startTour(course: [.helixOpening], flyToFirst: false)
+            // Legacy seed name: a settled tour stop (Jupiter), UI hidden. The live tour
+            // no longer has a helix opening; it starts on a shuffled body.
+            startTour(course: [.scenic(.jupiter)], flyToFirst: false)
             viewing = true
             showInfo = false
             return

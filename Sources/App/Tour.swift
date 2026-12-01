@@ -6,8 +6,9 @@ import AstroCore
 /// Tour mode: a calm, automatic camera journey around every planet, moon and dwarf planet
 /// in the catalog (35 stops with the current catalog). Each cycle visits every one of those
 /// bodies once, in a fresh random order; when the cycle ends the tour shuffles again and
-/// continues. UI bars stay hidden; a tap ends it. Simulation time runs at 1× (LIVE). Settled
-/// views always look at a planet, moon or dwarf — never the Sun alone, the belt, or empty space.
+/// continues (avoiding an immediate repeat). UI bars stay hidden; a tap ends it. Simulation
+/// time runs at 1× (LIVE). Settled views always look at a planet, moon or dwarf — never the
+/// Sun alone, the belt, or empty space.
 /// Stops start on the sunlit side (~30° phase). A moon is framed with its parent planet visible
 /// behind it, leaning toward the Sun as far as that composition allows.
 ///
@@ -47,34 +48,21 @@ enum TourStop: Equatable {
     var closeFactor: Double { self == .belt ? 0.8 : 0.62 }
 }
 
-/// One leg of the tour: the fixed helix opening, a cinematic framing, or a planet/moon/dwarf stop.
+/// One leg of the tour: a cinematic framing, or a planet/moon/dwarf stop.
 enum TourLeg: Equatable {
-    /// Fixed first (and loop) stop: galactic helix, 1 month/s, Sun-centred, UI hidden.
-    case helixOpening
     case scenic(ScenicShot)
     case stop(TourStop)
 
-    /// Body-only shuffle (no opening). Used after the helix opening is prepended.
+    /// Every catalog planet, moon and dwarf once, in a fresh random order.
     static func shuffledCourse() -> [TourLeg] {
         TourStop.tourBodies.map { TourLeg.stop($0) }.shuffled()
     }
 
-    /// Live tour: helix opening first, then every catalog planet, moon and dwarf once, shuffled.
-    static func liveCourse() -> [TourLeg] {
-        [.helixOpening] + shuffledCourse()
-    }
-
     var focus: BodyID {
         switch self {
-        case .helixOpening: return .sun
         case .scenic(let s): return ScenicFraming.focus(of: s)
         case .stop(let s): return s.focus
         }
-    }
-
-    var isHelixOpening: Bool {
-        if case .helixOpening = self { return true }
-        return false
     }
 }
 
@@ -106,7 +94,7 @@ final class TourDirector {
         let from0 = currentPose(state: st0)
         stop()
         model.showInfo = false
-        course = provided ?? TourLeg.liveCourse()
+        course = provided ?? TourLeg.shuffledCourse()
         guard !course.isEmpty else { return }
         index = 0
         // Fly from the live camera into the first stop — never teleport there.
@@ -181,40 +169,25 @@ final class TourDirector {
                 apply(dest, focus: leg.focus)
                 if case .stop = leg { seedOrbit(dest, focus: leg.focus) }
             }
-            if !leg.isHelixOpening {
-                model.showArrivalName(for: leg.focus)
-            }
+            model.showArrivalName(for: leg.focus)
         }
         yaw0 = model.viewer.yaw
     }
 
-    /// Opening stop: galactic helix, 1 month/s, labels off, chrome already hidden.
     /// Body / scenic stops: 1× LIVE, heliocentric, no trails (the usual tour look).
     private func applyAtmosphere(for leg: TourLeg) {
         guard let model else { return }
         model.viewing = true
         model.showInfo = false
-        if leg.isHelixOpening {
-            model.mode = .galactic
-            model.viewer.mode = .galactic
-            model.options.trails = true
-            model.options.orbits = false
-            model.options.belt = true
-            model.options.comets = true
-            model.options.labels = false
-            model.setRate(AppModel.openingRate)
-            model.hideArrivalName()
-        } else {
-            model.mode = .heliocentric
-            model.viewer.mode = .heliocentric
-            model.options.trails = false
-            model.options.orbits = false
-            model.options.belt = true
-            model.options.comets = true
-            model.options.labels = true
-            model.goLive()
-            model.setRate(1)
-        }
+        model.mode = .heliocentric
+        model.viewer.mode = .heliocentric
+        model.options.trails = false
+        model.options.orbits = false
+        model.options.belt = true
+        model.options.comets = true
+        model.options.labels = true
+        model.goLive()
+        model.setRate(1)
     }
 
     private func tick() {
@@ -244,9 +217,7 @@ final class TourDirector {
                 if case .scenic(let shot) = leg { applyScenic(shot, drift: 0) }
                 yaw0 = model.viewer.yaw
                 stopStart = now   // hold starts on arrival, not when the fly began
-                if !leg.isHelixOpening {
-                    model.showArrivalName(for: leg.focus)
-                }
+                model.showArrivalName(for: leg.focus)
             } else {
                 apply(TourFlight.interpolate(from: a, to: b, t: u, duration: flyDuration), focus: leg.focus)
             }
@@ -257,24 +228,20 @@ final class TourDirector {
             apply(settledPose(leg, state: st, t: t), focus: leg.focus)
         }
 
-        if debugFlyHold == nil, stopStart > 0, now - stopStart >= Self.holdSeconds(for: leg) {
+        if debugFlyHold == nil, stopStart > 0, now - stopStart >= Self.stopSeconds {
             index += 1
             if index >= course.count {
-                // Loop: helix opening first again, then a fresh body shuffle.
-                // The opening separates the last body from the next cycle, so no
-                // immediate-repeat rotation is needed.
-                course = TourLeg.liveCourse()
+                // Loop: a new shuffle of every catalog body, avoiding an immediate repeat.
+                let last = course.last
+                var next = TourLeg.shuffledCourse()
+                if let last, next.first == last, next.count > 1 {
+                    next.append(next.removeFirst())
+                }
+                course = next
                 index = 0
             }
             begin(course[index], flying: true)
         }
-    }
-
-    /// Helix opening is a shorter, locked look at the galactic trails.
-    static let helixOpeningSeconds = 10.0
-
-    static func holdSeconds(for leg: TourLeg) -> Double {
-        leg.isHelixOpening ? helixOpeningSeconds : stopSeconds
     }
 
     /// About 2° per second (~44° over a 22-second stop), never easing to a halt.
@@ -284,9 +251,6 @@ final class TourDirector {
         let base: CameraPose
         let focusP: V3
         switch leg {
-        case .helixOpening:
-            // Locked Sun-centred helix framing; time at 1 month/s does the motion.
-            return ScenicFraming.helixOpeningPose(state: state)
         case .scenic(let shot):
             base = ScenicFraming.tourPose(shot, state: state, drift: 0)
             focusP = state[ScenicFraming.focus(of: shot)]
@@ -325,8 +289,6 @@ final class TourDirector {
 
     private func pose(_ leg: TourLeg, state: EphemerisState, drift: Double) -> CameraPose {
         switch leg {
-        case .helixOpening:
-            return ScenicFraming.helixOpeningPose(state: state)
         case .scenic(let s):
             return ScenicFraming.tourPose(s, state: state, drift: drift)
         case .stop(let s):

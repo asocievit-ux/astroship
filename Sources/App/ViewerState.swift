@@ -162,10 +162,10 @@ final class ViewerState: @unchecked Sendable {
                                                        fromCamera: fromPose.position, fromUp: fromPose.up)
             }
             var toPose = arrival(at: clock.jd)
-            var duration = TourFlight.duration(from: fromPose, to: toPose)
+            var duration = TourFlight.approachDuration(from: fromPose, to: toPose)
             let jd1 = clock.jd + duration * clock.rate / 86_400
             toPose = arrival(at: jd1)
-            duration = TourFlight.duration(from: fromPose, to: toPose)
+            duration = TourFlight.approachDuration(from: fromPose, to: toPose)
             let body1 = Ephemeris.position(id, jd: jd1)
             var dir = toPose.position - body1
             if length(dir) < 1 { dir = V3(1, 0, 0) }

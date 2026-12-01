@@ -113,13 +113,15 @@ final class ScenicFramingTests: XCTestCase {
     func testApproachLookFollowsTheSamePathU() {
         let from = CameraPose(position: V3(1e8, 0, 0), lookAt: V3(4e7, 0, 0), up: V3(0, 0, 1))
         let to = CameraPose(position: V3(20_000, 0, 0), lookAt: V3(0, 0, 0), up: V3(0, 0, 1))
-        let T = TourFlight.duration(from: from, to: to)
+        let T = TourFlight.approachDuration(from: from, to: to)
         let mid = TourFlight.approach(from: from, to: to, t: 0.50, duration: T)
-        let lookT = max(T - TourFlight.easeSeconds, TourFlight.easeSeconds)
-        let lookS = TourFlight.pathU(min(1, (0.50 * T) / lookT), duration: lookT)
+        let lookT = max(T - TourFlight.pickerEaseOutSeconds, TourFlight.easeInSeconds)
+        let lookS = TourFlight.pathU(min(1, (0.50 * T) / lookT), duration: lookT,
+                                     easeIn: TourFlight.easeInSeconds,
+                                     easeOut: TourFlight.pickerEaseOutSeconds)
         let expected = TourFlight.mix(from.lookAt, to.lookAt, lookS)
         XCTAssertEqual(length(mid.lookAt - expected), 0, accuracy: 1)
-        // Last 1 s of the flight is already on the arrival look (parent-in-frame for moons).
+        // Last part of the ease-out is already on the arrival look (parent-in-frame for moons).
         let tLate = (T - 0.25) / T
         let late = TourFlight.approach(from: from, to: to, t: tLate, duration: T)
         XCTAssertEqual(length(late.lookAt - to.lookAt), 0, accuracy: 1)

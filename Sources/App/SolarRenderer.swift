@@ -304,37 +304,23 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         }
     }
 
-    /// Rebuild every visible orbit as a camera-facing, soft-edged ribbon whose tessellation
-    /// is driven by the camera (not the body's longitude). Sun-centred paths stay smooth
-    /// at every zoom, including close-ups of the curve far from the planet.
-    private func rebuildOrbits(jd: Double, cameraKm: V3, show: Bool) {
+    /// Rebuild orbit polylines as a single SceneKit line strip per body, using a
+    /// fixed sample count and a refresh interval so orbit mode stays cheap.
+    /// Hidden when orbits are off, so we do not tessellate or upload geometry
+    /// the user cannot see.
+    private func rebuildOrbits(jd: Double, show: Bool) {
         guard show else { return }
-        let viewH = Float(max(state.viewSize.height, 844))
-        let fov = Float(ScenicFraming.fovY)
-        let maxAngle = max(0.4 * ScenicFraming.fovY / max(Double(state.viewSize.height), 844), 1.2e-4)
         for body in Catalog.all where body.kind != .star {
-            let node = lineNode(&orbitNodes, body.id, order: 5)
-            if node.isHidden { continue }
-            let parentKm: V3
-            if let p = body.parent {
-                parentKm = Ephemeris.position(p, jd: jd)
-            } else {
-                parentKm = .zero
-            }
-            let camParent = cameraKm - parentKm
-            let isPlanet = body.parent == nil || body.parent == .sun
-            let maxN = isPlanet ? 4096 : 2048
-            let minN = isPlanet ? 256 : 160
-            let pts = Ephemeris.adaptiveOrbit(body.id, jd: jd, cameraParentKm: camParent,
-                                              maxAngle: maxAngle, minCount: minN, maxCount: maxN)
-            guard pts.count >= 4 else { continue }
-            orbitBuiltRel[body.id] = pts.first
+            if let t = orbitBuiltAt[body.id], abs(jd - t) < orbitRefreshDays(body) { continue }
             orbitBuiltAt[body.id] = jd
+            let pts = Ephemeris.orbitPolyline(body.id, jd: jd, count: orbitSegmentCount(body))
+            guard let first = pts.first else { continue }
+            orbitBuiltRel[body.id] = first
             let f = pts.map { $0.sceneUnits }
-            let c = SIMD3<Float>(Float(body.color.0), Float(body.color.1), Float(body.color.2)) * (body.kind == .moon ? 0.40 : 0.55)
-            let camLocal = camParent.sceneUnits
-            node.geometry = Geo.softRibbon(f, color: c, cam: camLocal,
-                                           pixelWidth: 2.6, fovY: fov, viewHeight: viewH)
+            let c = SIMD3<Float>(Float(body.color.0), Float(body.color.1), Float(body.color.2)) * (body.kind == .moon ? 0.35 : 0.45)
+            let g = Geo.lineStrip(f, colors: Array(repeating: c, count: f.count), closed: true)
+            let node = lineNode(&orbitNodes, body.id, order: 5)
+            node.geometry = g
         }
     }
 
@@ -562,25 +548,44 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
 
         // Orbits / trails / belt
         if mode != lastMode { lastMode = mode; trailCache.removeAll() }
-        let camEcl = focusKm + V3(Double(camPos.x), -Double(camPos.z), Double(camPos.y)) * Self.unitKm
         let showOrbits = options.orbits && mode == .heliocentric
-        // Visibility first so the ribbon rebuild can skip hidden nodes.
+        rebuildOrbits(jd: jd, show: showOrbits)
         for (id, node) in orbitNodes {
             let body = Catalog.body(id)
             node.isHidden = !(showOrbits && visible(body, options))
-            if node.isHidden { continue }
+            if node.isHidden {
+                orbitHeads[id]?.isHidden = true
+                continue
+            }
             let parentRel = body.parent.map { containers[$0.rawValue].simdPosition } ?? sunRel
             node.simdPosition = parentRel
             if body.kind == .moon, body.parent != nil {
+                // only near the parent, so moon orbits do not clutter the overview
                 let a = length(Ephemeris.relativeToParent(id, jd: jd)) / Self.unitKm
                 node.isHidden = Double(simd_length(parentRel - camPos)) > a * 60
             }
-        }
-        rebuildOrbits(jd: jd, cameraKm: camEcl, show: showOrbits)
-        // Adaptive ribbons already close the loop on the live body; hide stale line-strip
-        // heads that used to stitch a segment onto a path built at an earlier jd.
-        for (id, _) in orbitNodes {
-            orbitHeads[id]?.isHidden = true
+            // Live head: join the path (built at orbitBuiltAt) to the body's exact
+            // parent-relative position this frame, so the planet cannot sit off the line.
+            let head = orbitHead(id)
+            head.isHidden = node.isHidden
+            if !node.isHidden, let built = orbitBuiltRel[id] {
+                let nowRel = Ephemeris.relativeToParent(id, jd: jd)
+                let a = built.sceneUnits, b = nowRel.sceneUnits
+                let d = b - a
+                let len = simd_length(d)
+                if len > 1e-6 {
+                    head.simdPosition = parentRel + a
+                    head.simdOrientation = simd_quatf(from: SIMD3<Float>(1, 0, 0), to: d / len)
+                    head.simdScale = SIMD3<Float>(repeating: len)
+                    if head.geometry == nil {
+                        head.geometry = Geo.lineStrip([.zero, SIMD3<Float>(1, 0, 0)],
+                                                      colors: [SIMD3<Float>(1, 1, 1), SIMD3<Float>(1, 1, 1)], closed: false)
+                        if let m = node.geometry?.firstMaterial { head.geometry?.firstMaterial = m }
+                    }
+                } else {
+                    head.isHidden = true
+                }
+            }
         }
         updateTrails(jd: jd, sunRel: sunRel, options: options, show: options.trails && mode == .galactic)
         if mode == .galactic {
