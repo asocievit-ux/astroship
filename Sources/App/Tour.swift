@@ -1,5 +1,6 @@
 import Foundation
 import QuartzCore
+import simd
 import AstroCore
 
 /// Tour mode: a calm, automatic camera journey. It opens with a handful of cinematic framings
