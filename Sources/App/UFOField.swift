@@ -439,8 +439,8 @@ final class UFOField {
             n.geometry?.firstMaterial = mat
             let p = UFOSpots.localSurface(id: .moon, lat: lat, lonEast: lon, altitude: h * 0.5)
             let nrm = UFOSpots.outwardNormal(id: .moon, local: p)
-            n.simdPosition = p.sceneUnits
-            n.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: nrm.sceneUnitsSafe)
+            n.simdPosition = bodyPos(p)
+            n.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: bodyDir(nrm))
             root.addChildNode(n)
         }
         let pad = SCNCylinder(radius: 2.8 / SolarRenderer.unitKm, height: 0.08 / SolarRenderer.unitKm)
