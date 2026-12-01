@@ -105,8 +105,6 @@
 "picker.planets" = "Planetas";
 "picker.title" = "Voar para";
 "settings.about" = "Sobre";
-"settings.belt" = "Cinturão de asteroides";
-"settings.comets" = "Cometas";
 "settings.credits" = "Créditos de dados e imagens";
 "settings.display" = "Mostrar";
 "settings.dwarfs" = "Planetas anões e asteroides";
@@ -114,11 +112,8 @@
 "settings.language" = "Idioma";
 "settings.moons" = "Satélites";
 "settings.music" = "Música";
-"settings.orbit" = "Órbitas";
-"settings.orbits" = "Órbitas (centrado no Sol)";
 "settings.scaleNote" = "Tamanhos e distâncias estão em escala real, por isso os planetas são minúsculos comparados ao espaço entre eles. Toque perto de um astro ou escolha-o na lista para voar até lá.";
 "settings.title" = "Ajustes";
-"settings.trails" = "Rastros em hélice (viagem galáctica)";
 "settings.version" = "Versão";
 "sleep.minutes" = "%@ min";
 "sleep.mode" = "Sono";

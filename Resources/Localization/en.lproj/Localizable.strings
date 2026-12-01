@@ -105,8 +105,6 @@
 "picker.planets" = "Planets";
 "picker.title" = "Fly to";
 "settings.about" = "About";
-"settings.belt" = "Asteroid belt";
-"settings.comets" = "Comets";
 "settings.credits" = "Data and image credits";
 "settings.display" = "Show";
 "settings.dwarfs" = "Dwarf planets & asteroids";
@@ -114,11 +112,8 @@
 "settings.language" = "Language";
 "settings.moons" = "Moons";
 "settings.music" = "Music";
-"settings.orbit" = "Orbits";
-"settings.orbits" = "Orbits (Sun-centered)";
 "settings.scaleNote" = "Sizes and distances are true to scale, so planets are tiny next to the space between them. Tap near a body, or pick one from the list, to fly there.";
 "settings.title" = "Settings";
-"settings.trails" = "Helix trails (galactic motion)";
 "settings.version" = "Version";
 "sleep.minutes" = "%@ min";
 "sleep.mode" = "Sleep";

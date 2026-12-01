@@ -81,9 +81,6 @@ struct SettingsView: View {
                           }
                         }
                     }
-                    Toggle(L("settings.orbit"), isOn: $model.orbitsShown)
-                    Toggle(L("settings.comets"), isOn: $model.options.comets)
-                    Toggle(L("settings.belt"), isOn: $model.options.belt)
                 }
                 Section {
                     Text(L("settings.scaleNote")).font(.footnote).foregroundStyle(.secondary)

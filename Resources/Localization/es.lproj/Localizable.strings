@@ -105,8 +105,6 @@
 "picker.planets" = "Planetas";
 "picker.title" = "Volar a";
 "settings.about" = "Acerca de";
-"settings.belt" = "Cinturón de asteroides";
-"settings.comets" = "Cometas";
 "settings.credits" = "Créditos de datos e imágenes";
 "settings.display" = "Mostrar";
 "settings.dwarfs" = "Planetas enanos y asteroides";
@@ -114,11 +112,8 @@
 "settings.language" = "Idioma";
 "settings.moons" = "Satélites";
 "settings.music" = "Música";
-"settings.orbit" = "Órbitas";
-"settings.orbits" = "Órbitas (centrado en el Sol)";
 "settings.scaleNote" = "Tamaños y distancias están a escala real, así que los planetas son diminutos frente al espacio entre ellos. Toca cerca de un astro o elígelo en la lista para volar allí.";
 "settings.title" = "Ajustes";
-"settings.trails" = "Estelas en hélice (viaje galáctico)";
 "settings.version" = "Versión";
 "sleep.minutes" = "%@ min";
 "sleep.mode" = "Sueño";

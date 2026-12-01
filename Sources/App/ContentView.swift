@@ -146,7 +146,7 @@ struct TopBar: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
+        HStack(alignment: .center, spacing: 6) {
             VStack(alignment: .leading, spacing: 2) {
                 if model.isLive {
                     HStack(spacing: 6) {
@@ -159,15 +159,19 @@ struct TopBar: View {
                     .lineLimit(2).multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 12).padding(.vertical, 6)
+            .padding(.horizontal, 8).padding(.vertical, 6)
             .glass()
             .layoutPriority(2)
-            Spacer(minLength: 4)
-            // All top controls in one row: orbit-display menu (tornado) | tour,
-            // galaxy map, settings (far right). Viewing mode moved to the bottom bar (eye).
-            HStack(spacing: 2) {
+            Spacer(minLength: 2)
+            // Sleep | orbit-display | tour | galaxy | settings. Sleep sits immediately
+            // leading of the orbit (Saturn/tornado) button. Tight spacing so small phones fit.
+            HStack(spacing: 1) {
+                IconButton(system: "moon.zzz", label: L("sleep.mode"), embedded: true) {
+                    model.showOrbitMenu = false
+                    model.startSleepMode()
+                }
                 ModeToggle(embedded: true)
-                Rectangle().fill(Color.white.opacity(0.25)).frame(width: 1, height: 22).padding(.horizontal, 3)
+                Rectangle().fill(Color.white.opacity(0.25)).frame(width: 1, height: 22).padding(.horizontal, 2)
                 Button { model.startTour() } label: {
                     RocketGlyph().frame(width: 34, height: 34).contentShape(Rectangle())
                 }

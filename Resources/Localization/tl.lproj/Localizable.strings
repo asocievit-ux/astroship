@@ -105,8 +105,6 @@
 "picker.planets" = "Mga planeta";
 "picker.title" = "Lumipad sa";
 "settings.about" = "Tungkol sa app";
-"settings.belt" = "Asteroid belt";
-"settings.comets" = "Mga kometa";
 "settings.credits" = "Pinagmulan ng datos at larawan";
 "settings.display" = "Ipakita";
 "settings.dwarfs" = "Planetang unano at asteroid";
@@ -114,11 +112,8 @@
 "settings.language" = "Wika";
 "settings.moons" = "Mga buwan";
 "settings.music" = "Musika";
-"settings.orbit" = "Mga orbit";
-"settings.orbits" = "Mga orbit (sa Araw)";
 "settings.scaleNote" = "Totoo sa sukat ang laki at layo, kaya napakaliit ng mga planeta kumpara sa espasyo sa pagitan nila. I-tap malapit sa isang bagay sa kalawakan o piliin ito sa listahan para lumipad doon.";
 "settings.title" = "Settings";
-"settings.trails" = "Bakas na helix (galaxy)";
 "settings.version" = "Bersyon";
 "sleep.minutes" = "%@ min";
 "sleep.mode" = "Tulog";

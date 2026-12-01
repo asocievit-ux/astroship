@@ -105,8 +105,6 @@
 "picker.planets" = "Planeten";
 "picker.title" = "Fliegen zu";
 "settings.about" = "Über";
-"settings.belt" = "Asteroidengürtel";
-"settings.comets" = "Kometen";
 "settings.credits" = "Daten- und Bildnachweise";
 "settings.display" = "Anzeigen";
 "settings.dwarfs" = "Zwergplaneten & Asteroiden";
@@ -114,11 +112,8 @@
 "settings.language" = "Sprache";
 "settings.moons" = "Monde";
 "settings.music" = "Musik";
-"settings.orbit" = "Bahnen";
-"settings.orbits" = "Bahnen (sonnenzentriert)";
 "settings.scaleNote" = "Größen und Entfernungen sind maßstabsgetreu, daher sind Planeten winzig im Vergleich zum Raum dazwischen. Tippe in die Nähe eines Himmelskörpers oder wähle ihn in der Liste, um hinzufliegen.";
 "settings.title" = "Einstellungen";
-"settings.trails" = "Schraubenspuren (Reise durch die Galaxis)";
 "settings.version" = "Version";
 "sleep.minutes" = "%@ Min.";
 "sleep.mode" = "Schlaf";

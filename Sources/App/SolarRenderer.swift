@@ -32,6 +32,8 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
     }
     private var trailCache: [BodyID: TrailCache] = [:]
     private var trailHeads: [BodyID: SCNNode] = [:]
+    private var orbitBuiltRel: [BodyID: V3] = [:]
+    private var orbitHeads: [BodyID: SCNNode] = [:]
     private var headColor: [BodyID: SIMD3<Float>] = [:]
     private var orbitBuiltAt: [BodyID: Double] = [:]
     private let sunTrailNode = SCNNode()
@@ -284,25 +286,46 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         }
     }
 
-    /// Orbit ellipses barely change, so they are rebuilt only when stale (the Moon's every few days,
-    /// fixed-ellipse satellites never, the rest every ten years) — never all of them every frame.
+    /// How often to regenerate an orbit from the current ephemeris. Fast time and the Moon
+    /// refresh every frame (or almost); other moons are nearly fixed circles.
     private func orbitRefreshDays(_ b: Body) -> Double {
-        if b.id == .moon { return 3 }
-        if b.kind == .moon { return .infinity }
-        return 3_652
+        if abs(state.clock.rate) >= 86_400 { return 0 }
+        if b.id == .moon { return 0.02 }
+        if b.kind == .moon { return 30 }
+        if b.kind == .comet { return 0.5 }
+        return 0.05
+    }
+
+    private func orbitSegmentCount(_ b: Body) -> Int {
+        switch b.kind {
+        case .comet: return 1080
+        case .moon: return b.id == .moon ? 720 : 480
+        default: return 720
+        }
     }
 
     private func rebuildOrbits(jd: Double) {
         for body in Catalog.all where body.kind != .star {
             if let t = orbitBuiltAt[body.id], abs(jd - t) < orbitRefreshDays(body) { continue }
             orbitBuiltAt[body.id] = jd
-            let pts = Ephemeris.orbitPolyline(body.id, jd: jd, count: body.kind == .comet ? 720 : 360)
+            let pts = Ephemeris.orbitPolyline(body.id, jd: jd, count: orbitSegmentCount(body))
+            guard let first = pts.first else { continue }
+            orbitBuiltRel[body.id] = first
             let f = pts.map { $0.sceneUnits }
             let c = SIMD3<Float>(Float(body.color.0), Float(body.color.1), Float(body.color.2)) * (body.kind == .moon ? 0.35 : 0.45)
-            let g = Geo.lineStrip(f, colors: Array(repeating: c, count: f.count), closed: body.id != .moon)
+            let g = Geo.lineStrip(f, colors: Array(repeating: c, count: f.count), closed: true)
             let node = lineNode(&orbitNodes, body.id, order: 5)
             node.geometry = g
         }
+    }
+
+    private func orbitHead(_ id: BodyID) -> SCNNode {
+        if let n = orbitHeads[id] { return n }
+        let n = SCNNode()
+        n.renderingOrder = 5
+        scene.rootNode.addChildNode(n)
+        orbitHeads[id] = n
+        return n
     }
 
     private func trailHead(_ id: BodyID) -> SCNNode {
@@ -523,13 +546,38 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         for (id, node) in orbitNodes {
             let body = Catalog.body(id)
             node.isHidden = !(showOrbits && visible(body, options))
-            if node.isHidden { continue }
+            if node.isHidden {
+                orbitHeads[id]?.isHidden = true
+                continue
+            }
             let parentRel = body.parent.map { containers[$0.rawValue].simdPosition } ?? sunRel
             node.simdPosition = parentRel
             if body.kind == .moon, body.parent != nil {
                 // only near the parent, so moon orbits do not clutter the overview
                 let a = length(Ephemeris.relativeToParent(id, jd: jd)) / Self.unitKm
                 node.isHidden = Double(simd_length(parentRel - camPos)) > a * 60
+            }
+            // Live head: join the path (built at orbitBuiltAt) to the body's exact
+            // parent-relative position this frame, so the planet cannot sit off the line.
+            let head = orbitHead(id)
+            head.isHidden = node.isHidden
+            if !node.isHidden, let built = orbitBuiltRel[id] {
+                let now = Ephemeris.relativeToParent(id, jd: jd)
+                let a = built.sceneUnits, b = now.sceneUnits
+                let d = b - a
+                let len = simd_length(d)
+                if len > 1e-6 {
+                    head.simdPosition = parentRel + a
+                    head.simdOrientation = simd_quatf(from: SIMD3<Float>(1, 0, 0), to: d / len)
+                    head.simdScale = SIMD3<Float>(repeating: len)
+                    if head.geometry == nil {
+                        head.geometry = Geo.lineStrip([.zero, SIMD3<Float>(1, 0, 0)],
+                                                      colors: [SIMD3<Float>(1, 1, 1), SIMD3<Float>(1, 1, 1)], closed: false)
+                        if let m = node.geometry?.firstMaterial { head.geometry?.firstMaterial = m }
+                    }
+                } else {
+                    head.isHidden = true
+                }
             }
         }
         updateTrails(jd: jd, sunRel: sunRel, options: options, show: options.trails && mode == .galactic)

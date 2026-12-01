@@ -93,6 +93,23 @@ final class ScenicFramingTests: XCTestCase {
         XCTAssertGreaterThan(d / r, 12)
     }
 
+    func testApproachStaysOnAStraightLine() {
+        let from = CameraPose(position: V3(1e8, 4e7, 0), lookAt: V3(0, 1e7, 0), up: V3(0, 0, 1))
+        let target = V3(0, 0, 0)
+        let dir = normalize(from.position - target)
+        let to = CameraPose(position: target + dir * 20_000, lookAt: target, up: V3(0, 0, 1))
+        let mid = TourFlight.approach(from: from, to: to, t: 0.45)
+        let span = to.position - from.position
+        let off = mid.position - from.position
+        let cross = length(cross(span, off)) / length(span)
+        XCTAssertLessThan(cross, 1, "picker approach must stay on the straight line")
+        let d60 = length(TourFlight.approach(from: from, to: to, t: 0.60).position - to.position)
+        let d90 = length(TourFlight.approach(from: from, to: to, t: 0.90).position - to.position)
+        let d100 = length(TourFlight.approach(from: from, to: to, t: 1).position - to.position)
+        XCTAssertGreaterThan(d60 - d90, d90 - d100, "final approach should decelerate")
+        XCTAssertEqual(d100, 0, accuracy: 1)
+    }
+
     func testApproachLooksAtTheTargetEarly() {
         let from = CameraPose(position: V3(1e8, 0, 0), lookAt: V3(0, 0, 0), up: V3(0, 0, 1))
         let to = CameraPose(position: V3(20_000, 0, 0), lookAt: V3(0, 0, 0), up: V3(0, 0, 1))

@@ -75,21 +75,17 @@ public enum Ephemeris {
     }
 
     /// Orbit polyline for display: heliocentric for Sun-orbiting bodies, planetocentric for moons (km).
-    public static func orbitPolyline(_ id: BodyID, jd: Double, count: Int = 360) -> [V3] {
+    /// Samples the same `relativeToParent` used to place the body, over one period, with index 0
+    /// equal to the current position so the body sits on the drawn path at `jd`.
+    public static func orbitPolyline(_ id: BodyID, jd: Double, count: Int = 720) -> [V3] {
         switch Catalog.body(id).orbit {
         case .none: return []
-        case .planet(let p): return PlanetTheory.orbit(p, jd: jd, count: count)
-        case .earth:
-            let el = PlanetTheory.elements(.emb, jd: jd)
-            return OrbitElements(a: el.a, e: el.e, i: el.i, node: el.node, argPeri: el.w, tp: 0).polyline(count: count)
-        case .moon:
-            // One sidereal month of the lunar theory, centred on jd.
-            let month = 27.321661
-            return (0..<count).map { k in
-                LunarTheory.geocentric(jd: jd - month / 2 + month * Double(k) / Double(count))
+        default:
+            let period = Catalog.periodDays(id, jd: jd) ?? 365.25
+            let n = max(count, 3)
+            return (0..<n).map { k in
+                relativeToParent(id, jd: jd + period * Double(k) / Double(n))
             }
-        case .satellite(let s): return s.polyline(jd: jd, count: count)
-        case .heliocentric(let o): return o.polyline(count: count)
         }
     }
 }

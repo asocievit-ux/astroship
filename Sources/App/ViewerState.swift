@@ -141,8 +141,22 @@ final class ViewerState: @unchecked Sendable {
                 return
             }
             let d1 = Self.arrivalDistance(id, viewSize: _viewSize)
-            let toPose = ScenicFraming.arrivalPose(focus: st[id], sun: st[.sun], distanceKm: d1)
-            let duration = TourFlight.duration(from: fromPose, to: toPose)
+            // Aim at where the body will be when the flight ends, then park on the
+            // straight line from the current camera through that point (wide framing).
+            func arrival(at body: V3, from camera: V3) -> CameraPose {
+                var dir = camera - body
+                if length(dir) < 1 { dir = -fromPose.forward }
+                if length(dir) < 1 { dir = V3(1, 0, 0) }
+                dir = normalize(dir)
+                let up = length(fromPose.up) > 1e-8 ? fromPose.up : V3(0, 0, 1)
+                return CameraPose(position: body + dir * d1, lookAt: body, up: up)
+            }
+            var toPose = arrival(at: st[id], from: fromPose.position)
+            var duration = TourFlight.duration(from: fromPose, to: toPose)
+            let jd1 = clock.jd + duration * clock.rate / 86_400
+            let body1 = Ephemeris.position(id, jd: jd1)
+            toPose = arrival(at: body1, from: fromPose.position)
+            duration = TourFlight.duration(from: fromPose, to: toPose)
             _approachFly = ApproachFly(from: fromPose, to: toPose, start: CACurrentMediaTime(),
                                        duration: duration, toId: id, hold: hold)
             _focus = id

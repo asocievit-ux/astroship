@@ -93,7 +93,7 @@ final class AppModel: ObservableObject {
     @Published var showInfo = true
     /// Viewing mode: every bar and card hidden, only the scene. Any tap brings the controls back.
     @Published var viewing = false
-    /// Brief on-screen note shown when Sleep mode starts (about 10 seconds, then fades).
+    /// Brief on-screen note shown when Sleep mode starts (about 5 seconds, then fades).
     @Published var sleepMessageVisible = false
     private var sleepMessageTask: Task<Void, Never>?
     /// Subtle top-leading body name shown on arrival (tour and picker), then faded out.
@@ -428,7 +428,7 @@ final class AppModel: ObservableObject {
         sleepMessageVisible = true
         guard !hold else { return }
         sleepMessageTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 10_000_000_000)
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.8)) { sleepMessageVisible = false }
         }
@@ -468,15 +468,20 @@ final class AppModel: ObservableObject {
     }
 
     /// Brief, soft body name in the top leading corner on arrival. `hold` keeps it for screenshots.
-    func showArrivalName(for id: BodyID, hold: Bool = false) {
+    /// `dismissInfoAfter` also hides the info card that many seconds after arrival (picker flights).
+    func showArrivalName(for id: BodyID, hold: Bool = false, dismissInfoAfter: Double? = nil) {
         arrivalNameTask?.cancel()
         arrivalName = id.localizedName
         withAnimation(.easeIn(duration: 0.7)) { arrivalNameVisible = true }
         guard !hold else { return }
+        let wait = dismissInfoAfter ?? 3.2
         arrivalNameTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 3_200_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(max(wait, 0.2) * 1_000_000_000))
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 1.1)) { arrivalNameVisible = false }
+            withAnimation(.easeOut(duration: 0.8)) { arrivalNameVisible = false }
+            if dismissInfoAfter != nil {
+                withAnimation(.easeOut(duration: 0.35)) { showInfo = false }
+            }
         }
     }
 
@@ -543,18 +548,9 @@ final class AppModel: ObservableObject {
                         periodDays: Catalog.periodDays(id, jd: jd))
         if focus != id { focus = id }
         if let arrived = viewer.takePendingArrival() {
-            showArrivalName(for: arrived)
-        }
-    }
-
-    /// Settings' single "Orbits" switch: helix trails in the galactic mode, orbit ellipses in the
-    /// heliocentric one.
-    var orbitsShown: Bool {
-        get { mode == .galactic ? options.trails : options.orbits }
-        set {
-            if mode == .galactic { options.trails = newValue } else { options.orbits = newValue }
-            orbitDisplay = newValue ? (mode == .galactic ? .helix : .solar) : .none
-            UserDefaults.standard.set(orbitDisplay.rawValue, forKey: "orbitDisplay")
+            // Info card was opened at select-time; it and the name fade 2 s after arrival.
+            // Tapping the body again sets showInfo = true and cancels this task.
+            showArrivalName(for: arrived, dismissInfoAfter: 2)
         }
     }
 
@@ -570,11 +566,20 @@ final class AppModel: ObservableObject {
 
     private func loadOptions() {
         let d = UserDefaults.standard
-        guard d.object(forKey: "opt.labels") != nil else { return }
-        options = DisplayOptions(labels: d.bool(forKey: "opt.labels"), orbits: d.bool(forKey: "opt.orbits"),
-                                 trails: d.bool(forKey: "opt.trails"), moons: true,   // moons and dwarf
-                                 dwarfs: true, comets: d.bool(forKey: "opt.comets"),
-                                 belt: d.bool(forKey: "opt.belt"))
+        if d.object(forKey: "opt.labels") != nil {
+            options = DisplayOptions(labels: d.bool(forKey: "opt.labels"), orbits: d.bool(forKey: "opt.orbits"),
+                                     trails: d.bool(forKey: "opt.trails"), moons: true,   // moons and dwarf
+                                     dwarfs: true, comets: true, belt: true)
+        }
+        forceCometsAndBeltOn()
+    }
+
+    /// Comets and the asteroid belt are always visible (the old Settings toggles are gone).
+    private func forceCometsAndBeltOn() {
+        if !options.comets || !options.belt {
+            options.comets = true
+            options.belt = true
+        }
     }
 
     // MARK: Simulator screenshots (launch argument "-shot <name>")
@@ -734,6 +739,13 @@ final class AppModel: ObservableObject {
             let target: [String: TourStop] = ["tour0": .body(.sun), "tourjupiter": .body(.jupiter),
                                               "toursaturn": .body(.saturn), "tourbelt": .belt]
             startTour(course: [.stop(target[name]!)])
+            return
+        case "topbar":
+            // Full chrome, including the new sleep button immediately leading of the orbit control.
+            applyLaunchComposition(.jupiter)
+            viewing = false
+            showInfo = false
+            setRate(1)
             return
         case "barlive":
             applyLaunchComposition(.jupiter)

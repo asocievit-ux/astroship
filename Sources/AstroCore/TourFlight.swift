@@ -10,22 +10,23 @@ public enum TourFlight {
         return min(9.0, max(4.5, 5.0 + 1.15 * log10(max(gap, 1e4) / 1e5)))
     }
 
-    /// Picker / "rocket-nose" approach: look at the target almost immediately, fly mostly
-    /// straight in, and use the same ease-out distance curve so the last stretch is slow.
+    /// Picker approach: a straight line from the current camera to the arrival pose (no arcs),
+    /// looking at the (predicted) target almost immediately, with the last stretch easing out.
     public static func approach(from: CameraPose, to: CameraPose, t: Double) -> CameraPose {
         let u = min(max(t, 0), 1)
-        let target = to.lookAt
-        let d0 = max(length(from.position - target), 1)
-        let d1 = max(length(to.position - target), 1)
-        let dist = mixDistance(from: d0, to: d1, u: u)
-        let dir0 = length(from.position - target) > 1e-6 ? normalize(from.position - target) : -from.forward
-        let dir1 = length(to.position - target) > 1e-6 ? normalize(to.position - target) : -to.forward
-        let dir = slerpUnit(dir0, dir1, smooth(min(1, u / 0.70)))
-        let pos = target + dir * dist
-        // Point at the destination almost immediately so the body is centred ahead, like a
-        // rocket nose, without a hard cut at t = 0.
+        let span = max(length(to.position - from.position), 1)
+        // Progress along the segment: long flights cruise, then ease-out the last stretch;
+        // short hops just smooth so we never reverse along the path.
+        let s: Double
+        if span <= 460_000 {
+            s = smooth(u)
+        } else {
+            let remaining = mixDistance(from: span, to: 1, u: u)
+            s = min(1, max(0, 1 - remaining / span))
+        }
+        let pos = mix(from.position, to.position, s)
         let lookT = smooth(min(1, u / 0.10))
-        let look = mix(from.lookAt, target, lookT)
+        let look = mix(from.lookAt, to.lookAt, lookT)
         let up = slerpUnit(from.up, to.up, smooth(u))
         return CameraPose(position: pos, lookAt: look, up: up)
     }

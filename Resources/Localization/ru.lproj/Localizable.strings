@@ -105,8 +105,6 @@
 "picker.planets" = "Планеты";
 "picker.title" = "Лететь к";
 "settings.about" = "О приложении";
-"settings.belt" = "Пояс астероидов";
-"settings.comets" = "Кометы";
 "settings.credits" = "Источники данных и изображений";
 "settings.display" = "Показывать";
 "settings.dwarfs" = "Карликовые планеты";
@@ -114,11 +112,8 @@
 "settings.language" = "Язык";
 "settings.moons" = "Спутники";
 "settings.music" = "Музыка";
-"settings.orbit" = "Орбиты";
-"settings.orbits" = "Орбиты (от Солнца)";
 "settings.scaleNote" = "Размеры и расстояния — в реальном масштабе, поэтому планеты крошечные по сравнению с пространством между ними. Нажмите рядом с телом или выберите его в списке, чтобы полететь туда.";
 "settings.title" = "Настройки";
-"settings.trails" = "Спиральные следы (полёт в Галактике)";
 "settings.version" = "Версия";
 "sleep.minutes" = "%@ мин";
 "sleep.mode" = "Сон";

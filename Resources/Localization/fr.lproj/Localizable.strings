@@ -105,8 +105,6 @@
 "picker.planets" = "Planètes";
 "picker.title" = "Aller vers";
 "settings.about" = "À propos";
-"settings.belt" = "Ceinture d'astéroïdes";
-"settings.comets" = "Comètes";
 "settings.credits" = "Sources des données et images";
 "settings.display" = "Afficher";
 "settings.dwarfs" = "Planètes naines et astéroïdes";
@@ -114,11 +112,8 @@
 "settings.language" = "Langue";
 "settings.moons" = "Satellites";
 "settings.music" = "Musique";
-"settings.orbit" = "Orbites";
-"settings.orbits" = "Orbites (centré Soleil)";
 "settings.scaleNote" = "Tailles et distances sont à l'échelle réelle : les planètes sont minuscules face à l'espace qui les sépare. Touchez près d'un astre ou choisissez-le dans la liste pour y aller.";
 "settings.title" = "Réglages";
-"settings.trails" = "Traînées en hélice (voyage galactique)";
 "settings.version" = "Version";
 "sleep.minutes" = "%@ min";
 "sleep.mode" = "Sommeil";

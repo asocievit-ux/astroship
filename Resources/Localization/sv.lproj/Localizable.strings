@@ -105,8 +105,6 @@
 "picker.planets" = "Planeter";
 "picker.title" = "Flyg till";
 "settings.about" = "Om";
-"settings.belt" = "Asteroidbältet";
-"settings.comets" = "Kometer";
 "settings.credits" = "Data- och bildkällor";
 "settings.display" = "Visa";
 "settings.dwarfs" = "Dvärgplaneter";
@@ -114,11 +112,8 @@
 "settings.language" = "Språk";
 "settings.moons" = "Månar";
 "settings.music" = "Musik";
-"settings.orbit" = "Banor";
-"settings.orbits" = "Banor (solcentrerad)";
 "settings.scaleNote" = "Storlekar och avstånd är skalenliga, så planeterna är små jämfört med rymden mellan dem. Tryck nära en himlakropp eller välj den i listan för att flyga dit.";
 "settings.title" = "Inställningar";
-"settings.trails" = "Spiralspår (färd i galaxen)";
 "settings.version" = "Version";
 "sleep.minutes" = "%@ min";
 "sleep.mode" = "Sömn";

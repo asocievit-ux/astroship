@@ -76,4 +76,34 @@ final class EphemerisTests: XCTestCase {
             XCTAssertEqual(i.r0.x, 1, accuracy: 1e-9); XCTAssertEqual(i.r1.y, 1, accuracy: 1e-9); XCTAssertEqual(i.r0.y, 0, accuracy: 1e-9)
         }
     }
+
+    /// The drawn orbit is sampled from the same parent-relative ephemeris as the body, and
+    /// index 0 is the current position, so the body sits on the path at several dates.
+    func testBodiesLieOnDrawnOrbits() {
+        let dates: [Double] = [AstroTime.j2000, jd, 2_464_000.0]
+        let ids: [BodyID] = [.mercury, .venus, .earth, .moon, .mars, .jupiter, .saturn,
+                             .io, .titan, .pluto, .ceres, .halley]
+        // One pixel at a tight body-centred zoom and at a Sun-centred overview (50° FOV, 2622 px tall).
+        func pixelKm(_ distanceKm: Double) -> Double {
+            2 * distanceKm * tan(25.0 * .pi / 180) / 2622
+        }
+        let closePx = pixelKm(26_000)       // ~9.3 km
+        let widePx = pixelKm(1.25e9)        // ~446_000 km
+        for date in dates {
+            for id in ids {
+                let rel = Ephemeris.relativeToParent(id, jd: date)
+                let pts = Ephemeris.orbitPolyline(id, jd: date, count: 720)
+                XCTAssertGreaterThan(pts.count, 16, "\(id) empty orbit at \(date)")
+                let miss = length(pts[0] - rel)
+                XCTAssertLessThan(miss, 1e-3, "\(id) at jd=\(date) is \(miss) km off its orbit vertex")
+                XCTAssertLessThan(miss, closePx)
+                XCTAssertLessThan(miss, widePx)
+                // Parent-centred: a moon polyline is much smaller than a heliocentric orbit.
+                if Catalog.body(id).kind == .moon {
+                    let rads = pts.map { length($0) }
+                    XCTAssertLessThan(rads.max() ?? 0, 2e7, "\(id) orbit is not parent-centred")
+                }
+            }
+        }
+    }
 }

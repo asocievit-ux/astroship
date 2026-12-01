@@ -105,8 +105,6 @@
 "picker.planets" = "惑星";
 "picker.title" = "移動先";
 "settings.about" = "このアプリについて";
-"settings.belt" = "小惑星帯";
-"settings.comets" = "彗星";
 "settings.credits" = "データと画像の出典";
 "settings.display" = "表示";
 "settings.dwarfs" = "準惑星・小惑星";
@@ -114,11 +112,8 @@
 "settings.language" = "言語";
 "settings.moons" = "衛星";
 "settings.music" = "音楽";
-"settings.orbit" = "軌道";
-"settings.orbits" = "軌道（太陽中心）";
 "settings.scaleNote" = "大きさも距離も本物の比率なので、惑星は間の空間に比べてとても小さく見えます。天体の近くをタップするか、一覧から選ぶと近くまで飛べます。";
 "settings.title" = "設定";
-"settings.trails" = "らせんの軌跡（銀河を進む）";
 "settings.version" = "バージョン";
 "sleep.minutes" = "%@分";
 "sleep.mode" = "睡眠";

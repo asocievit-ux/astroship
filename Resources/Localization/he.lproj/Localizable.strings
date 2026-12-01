@@ -105,8 +105,6 @@
 "picker.planets" = "כוכבי לכת";
 "picker.title" = "טוס אל";
 "settings.about" = "אודות";
-"settings.belt" = "חגורת האסטרואידים";
-"settings.comets" = "שביטים";
 "settings.credits" = "מקורות נתונים ותמונות";
 "settings.display" = "הצגה";
 "settings.dwarfs" = "כוכבי לכת ננסיים";
@@ -114,11 +112,8 @@
 "settings.language" = "שפה";
 "settings.moons" = "ירחים";
 "settings.music" = "מוזיקה";
-"settings.orbit" = "מסלולים";
-"settings.orbits" = "מסלולים (סביב השמש)";
 "settings.scaleNote" = "הגדלים והמרחקים בקנה מידה אמיתי, ולכן כוכבי הלכת זעירים לעומת המרחק ביניהם. הקישו ליד גרם שמיים או בחרו אותו ברשימה כדי לטוס אליו.";
 "settings.title" = "הגדרות";
-"settings.trails" = "שובלי סליל (מסע בגלקסיה)";
 "settings.version" = "גרסה";
 "sleep.minutes" = "%@ דק׳";
 "sleep.mode" = "שינה";
