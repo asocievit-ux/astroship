@@ -3,10 +3,10 @@ import QuartzCore
 import simd
 import AstroCore
 
-/// Tour mode: a calm, automatic camera journey. It opens with a handful of cinematic framings
-/// (Saturn and a moon, then the user's reference compositions), then visits the Sun, each planet,
-/// each major moon, the asteroid belt, dwarf planets and comets — about one minute at every stop,
-/// ~50 minutes in all. UI bars stay hidden; a tap ends it. Simulation time runs at 1× (LIVE).
+/// Tour mode: a calm, automatic camera journey around planets, moons and dwarf planets.
+/// Each tour shuffles both the opening shot and the order of every stop. UI bars stay hidden;
+/// a tap ends it. Simulation time runs at 1× (LIVE). Settled views always look at a planet,
+/// moon or dwarf — never the Sun alone, the belt, or empty space.
 ///
 /// Between stops the camera flies quickly through space (ease-in, fast middle, then a long ease-out
 /// so the next body is visible from far away and grows gradually). During a stop the camera drifts
@@ -15,6 +15,7 @@ enum TourStop: Equatable {
     case body(BodyID)
     case belt
 
+    /// Historic full list (kept for older screenshot names). The live tour uses `tourBodies`.
     static let all: [TourStop] = {
         let b: [BodyID] = [.sun, .mercury, .venus, .earth, .moon, .mars, .phobos, .deimos]
         let after: [BodyID] = [.ceres, .vesta,
@@ -26,6 +27,17 @@ enum TourStop: Equatable {
                                .halley, .encke, .churyumov, .swiftTuttle, .haleBopp]
         return b.map { .body($0) } + [.belt] + after.map { .body($0) }
     }()
+
+    /// Planets, moons and dwarf planets only (no Sun, belt or comets).
+    static var tourBodies: [TourStop] {
+        all.compactMap { stop in
+            guard case .body(let id) = stop else { return nil }
+            switch Catalog.body(id).kind {
+            case .planet, .moon, .dwarf: return stop
+            default: return nil
+            }
+        }
+    }
 
     var focus: BodyID { if case .body(let id) = self { return id }; return .sun }
 
@@ -39,12 +51,17 @@ enum TourStop: Equatable {
     var closeFactor: Double { self == .belt ? 0.8 : 0.62 }
 }
 
-/// One leg of the tour: a cinematic framing, or one of the classic body/belt stops.
+/// One leg of the tour: a cinematic framing, or a planet/moon/dwarf stop.
 enum TourLeg: Equatable {
     case scenic(ScenicShot)
     case stop(TourStop)
 
-    static let all: [TourLeg] = ScenicFraming.tourOpening.map { .scenic($0) } + TourStop.all.map { .stop($0) }
+    /// A fresh shuffled course: random first shot, random order of every remaining stop.
+    static func shuffledCourse() -> [TourLeg] {
+        let scenic = ScenicFraming.tourShots.map { TourLeg.scenic($0) }
+        let bodies = TourStop.tourBodies.map { TourLeg.stop($0) }
+        return (scenic + bodies).shuffled()
+    }
 
     var focus: BodyID {
         switch self {
@@ -60,6 +77,7 @@ final class TourDirector {
     private weak var model: AppModel?
     private var timer: Timer?
     private var index = 0
+    private(set) var course: [TourLeg] = []
     private var stopStart: CFTimeInterval = 0
     private var yaw0 = 0.0
     private var flyFrom: CameraPose?
@@ -75,15 +93,17 @@ final class TourDirector {
     /// When true, the current fly is held at `debugFlyHold` (for mid-flight screenshots).
     var debugFlyHold: Double?
 
-    func start(at first: Int = 0) {
+    func start(course provided: [TourLeg]? = nil) {
         guard let model else { return }
         stop()
         model.mode = .heliocentric
         model.goLive()
         model.setRate(1)                     // orbital time: real time, current date
         model.showInfo = false
-        index = max(0, min(first, TourLeg.all.count - 1))
-        begin(TourLeg.all[index], flying: index > 0)
+        course = provided ?? TourLeg.shuffledCourse()
+        guard !course.isEmpty else { return }
+        index = 0
+        begin(course[0], flying: false)
         let t = Timer(timeInterval: 1.0 / 30, repeats: true) { _ in
             Task { @MainActor [weak self] in self?.tick() }
         }
@@ -100,27 +120,27 @@ final class TourDirector {
         model?.viewer.customPose = nil
         model?.viewer.scenicShot = nil
         model?.viewer.scenicDrift = 0
+        model?.viewer.scenicCenterOnBody = false
     }
 
     /// For screenshots: start a fly between two legs and hold it at `progress` (0...1).
-    func startHeldFly(from: Int, to: Int, progress: Double) {
+    func startHeldFly(from: TourLeg, to: TourLeg, progress: Double) {
         guard let model else { return }
         stop()
         model.mode = .heliocentric
         model.goLive()
         model.setRate(1)
         model.showInfo = false
-        let a = max(0, min(from, TourLeg.all.count - 1))
-        let b = max(0, min(to, TourLeg.all.count - 1))
-        index = b
+        course = [from, to]
+        index = 1
         stopStart = CACurrentMediaTime()
         let st = Ephemeris.state(jd: model.viewer.clock.jd)
-        flyFrom = pose(TourLeg.all[a], state: st, drift: 0)
-        flyTo = pose(TourLeg.all[b], state: st, drift: 0)
+        flyFrom = pose(from, state: st, drift: 0)
+        flyTo = pose(to, state: st, drift: 0)
         flyStart = CACurrentMediaTime()
         flyDuration = TourFlight.duration(from: flyFrom!, to: flyTo!)
         debugFlyHold = min(max(progress, 0), 0.99)
-        apply(TourFlight.interpolate(from: flyFrom!, to: flyTo!, t: debugFlyHold!), focus: TourLeg.all[b].focus)
+        apply(TourFlight.interpolate(from: flyFrom!, to: flyTo!, t: debugFlyHold!), focus: to.focus)
         let t = Timer(timeInterval: 1.0 / 30, repeats: true) { _ in
             Task { @MainActor [weak self] in self?.tick() }
         }
@@ -155,7 +175,7 @@ final class TourDirector {
         guard let model else { return }
         let now = CACurrentMediaTime()
         let st = Ephemeris.state(jd: model.viewer.clock.jd)
-        let leg = TourLeg.all[index]
+        let leg = course[index]
 
         if let hold = debugFlyHold, let a = flyFrom, let b = flyTo {
             apply(TourFlight.interpolate(from: a, to: b, t: hold), focus: leg.focus)
@@ -195,24 +215,25 @@ final class TourDirector {
                 model.viewer.customPose = nil
                 model.viewer.scenicShot = nil
                 model.viewer.scenicDrift = 0
+                model.viewer.scenicCenterOnBody = false
             }
         }
 
         if debugFlyHold == nil, stopStart > 0, now - stopStart >= Self.stopSeconds {
             index += 1
-            if index >= TourLeg.all.count {
+            if index >= course.count {
                 stop()
                 model.endTour(finished: true)
                 return
             }
-            begin(TourLeg.all[index], flying: true)
+            begin(course[index], flying: true)
         }
     }
 
     private func pose(_ leg: TourLeg, state: EphemerisState, drift: Double) -> CameraPose {
         switch leg {
         case .scenic(let s):
-            return ScenicFraming.pose(s, state: state, drift: drift)
+            return ScenicFraming.tourPose(s, state: state, drift: drift)
         case .stop(let s):
             return bodyArrivalPose(s, state: state)
         }
@@ -240,7 +261,7 @@ final class TourDirector {
         guard let model else { return nil }
         if let p = model.viewer.customPose { return p }
         if let shot = model.viewer.scenicShot {
-            return ScenicFraming.pose(shot, state: state, drift: model.viewer.scenicDrift)
+            return ScenicFraming.tourPose(shot, state: state, drift: model.viewer.scenicDrift)
         }
         // Reconstruct from the orbit camera.
         let focus = state[model.viewer.focus]
@@ -257,6 +278,7 @@ final class TourDirector {
         model.viewer.fly = nil
         model.viewer.scenicShot = nil
         model.viewer.scenicDrift = 0
+        model.viewer.scenicCenterOnBody = false
         model.viewer.customPose = pose
     }
 
@@ -270,6 +292,7 @@ final class TourDirector {
         model.viewer.customPose = nil
         model.viewer.scenicShot = shot
         model.viewer.scenicDrift = drift
+        model.viewer.scenicCenterOnBody = true
     }
 
     private func seedOrbit(_ pose: CameraPose, focus: BodyID) {

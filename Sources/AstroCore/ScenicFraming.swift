@@ -26,12 +26,23 @@ public enum ScenicFraming {
         .saturnTiltedMoon, .saturnBelowRings, .pluto, .sunComet, .titan, .greyMoon
     ]
 
-    /// Opening tour shots (then the existing 42 body/belt stops follow).
-    public static let tourOpening: [ScenicShot] = [
-        .saturnMoonClose, .saturnMoonWide,
+    /// Cinematic tour shots whose look-at is a planet, moon, or dwarf (never the Sun or empty space).
+    /// The tour shuffles these with body stops; there is no fixed opening.
+    public static let tourShots: [ScenicShot] = [
+        .saturnSunBand, .saturnMoonClose, .saturnMoonWide,
         .earthMars, .saturnTiltedMoon, .saturnBelowRings,
-        .jupiter, .uranus, .sunStreak
+        .jupiter, .uranus, .pluto, .titan, .greyMoon
     ]
+
+    /// Legacy name used by older call sites; same as `tourShots`.
+    public static var tourOpening: [ScenicShot] { tourShots }
+
+    /// Same framing as `pose`, but the look-at is snapped to the focused body so the view centre
+    /// is always a planet, moon, or dwarf.
+    public static func tourPose(_ shot: ScenicShot, state: EphemerisState, drift: Double = 0) -> CameraPose {
+        let p = pose(shot, state: state, drift: drift)
+        return CameraPose(position: p.position, lookAt: state[focus(of: shot)], up: p.up)
+    }
 
     public static func pose(_ shot: ScenicShot, state: EphemerisState, drift: Double = 0) -> CameraPose {
         let k = min(max(drift, 0), 1)

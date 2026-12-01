@@ -263,7 +263,8 @@ struct TimeBar: View {
     var body: some View {
         HStack(spacing: 6) {
             Button { model.showPicker = true } label: {
-                SaturnGlyph()
+                Image(systemName: "globe.americas")
+                    .font(.system(size: 20, weight: .regular))
                     .frame(width: 44, height: 40)
                     .contentShape(Rectangle())
             }
@@ -276,31 +277,39 @@ struct TimeBar: View {
             Spacer(minLength: 2)
             HStack(spacing: 2) {
                 ctl("backward.fill", L("time.slower")) { model.slower() }
-                ctl(model.paused ? "play.fill" : "pause.fill", model.paused ? L("time.play") : L("time.pause")) { model.togglePause() }
+                Button { model.goLive() } label: {
+                    HStack(spacing: 4) {
+                        Circle().fill(Color.red).frame(width: 7, height: 7)
+                        Text(L("time.live"))
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(Color.red)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(height: 28)
+                    .background(Color.white.opacity(model.isLive ? 0.08 : 0.16), in: Capsule())
+                }
+                .accessibilityLabel(L("time.now"))
+                .accessibilityAddTraits(model.isLive ? .isSelected : [])
                 ctl("forward.fill", L("time.faster")) { model.faster() }
-                Text(SpeedSteps.label(model.rate))
-                    .font(.caption.monospacedDigit().weight(.semibold))
+                // Pause/play lives on the speed label so the LIVE button can take the old pause slot
+                // without overflowing the bar.
+                Button { model.togglePause() } label: {
+                    HStack(spacing: 3) {
+                        if model.paused {
+                            Image(systemName: "play.fill").font(.system(size: 10, weight: .semibold))
+                        }
+                        Text(SpeedSteps.label(model.rate))
+                            .font(.caption.monospacedDigit().weight(.semibold))
+                    }
                     .frame(minWidth: 44)
                     .lineLimit(1).minimumScaleFactor(0.5)
-                    .padding(.trailing, model.isLive ? 10 : 0)
-                if !model.isLive {
-                    Button { model.goLive() } label: {
-                        HStack(spacing: 4) {
-                            Circle().fill(Color.red).frame(width: 7, height: 7)
-                            Text(L("time.live"))
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(Color.red)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                        }
-                        .padding(.horizontal, 8)
-                        .frame(height: 28)
-                        .background(Color.white.opacity(0.14), in: Capsule())
-                    }
-                    .accessibilityLabel(L("time.now"))
-                    .padding(.trailing, 6)
-                    .layoutPriority(1)
+                    .padding(.trailing, 8)
+                    .foregroundStyle(.white)
+                    .contentShape(Rectangle())
                 }
+                .accessibilityLabel(model.paused ? L("time.play") : L("time.pause"))
             }
             .glass()
             Spacer(minLength: 2)

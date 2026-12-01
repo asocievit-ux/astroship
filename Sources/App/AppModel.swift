@@ -183,6 +183,7 @@ final class AppModel: ObservableObject {
         viewer.sleepFraming = false
         viewer.scenicShot = nil
         viewer.scenicDrift = 0
+        viewer.scenicCenterOnBody = false
         viewer.customPose = nil
         viewer.fly = nil
     }
@@ -209,19 +210,20 @@ final class AppModel: ObservableObject {
 
     private var optionsBeforeTour: DisplayOptions?
 
-    func startTour(at index: Int = 0) {
+    func startTour(course: [TourLeg]? = nil) {
         clearLockedCamera()
         viewing = true           // hide every bar and card, like viewing mode
         showInfo = false
         touring = true
         optionsBeforeTour = options
         playTourMusic()
-        tour.start(at: index)
+        tour.start(course: course)   // nil → a freshly shuffled course, random first shot
         // Belt-and-suspenders: if start() returned early (weak model during init),
         // still lock the first cinematic shot so the opening is not the orbit camera.
-        let i = max(0, min(index, TourLeg.all.count - 1))
-        if case .scenic(let shot) = TourLeg.all[i], viewer.scenicShot == nil, viewer.customPose == nil {
+        if let first = tour.course.first, case .scenic(let shot) = first,
+           viewer.scenicShot == nil, viewer.customPose == nil {
             viewer.scenicShot = shot
+            viewer.scenicCenterOnBody = true
             viewer.focus = ScenicFraming.focus(of: shot)
             focus = viewer.focus
         }
@@ -251,14 +253,17 @@ final class AppModel: ObservableObject {
             seedOrbit(from: pose, focus: viewer.focus)
         } else if let shot = viewer.scenicShot {
             let st = Ephemeris.state(jd: viewer.clock.jd)
-            seedOrbit(from: ScenicFraming.pose(shot, state: st, drift: viewer.scenicDrift),
-                      focus: ScenicFraming.focus(of: shot))
+            let pose = viewer.scenicCenterOnBody
+                ? ScenicFraming.tourPose(shot, state: st, drift: viewer.scenicDrift)
+                : ScenicFraming.pose(shot, state: st, drift: viewer.scenicDrift)
+            seedOrbit(from: pose, focus: ScenicFraming.focus(of: shot))
         }
         tour.stop()
         touring = false
         viewer.customPose = nil
         viewer.scenicShot = nil
         viewer.scenicDrift = 0
+        viewer.scenicCenterOnBody = false
         if let o = optionsBeforeTour { options = o; optionsBeforeTour = nil }
         if finished {
             applyOpeningView()
@@ -323,13 +328,16 @@ final class AppModel: ObservableObject {
         if viewer.scenicShot != nil || viewer.customPose != nil {
             if let shot = viewer.scenicShot {
                 let st = Ephemeris.state(jd: viewer.clock.jd)
-                let pose = viewer.customPose ?? ScenicFraming.pose(shot, state: st)
+                let pose = viewer.customPose ?? (viewer.scenicCenterOnBody
+                    ? ScenicFraming.tourPose(shot, state: st)
+                    : ScenicFraming.pose(shot, state: st))
                 seedOrbit(from: pose, focus: ScenicFraming.focus(of: shot))
             } else if let pose = viewer.customPose {
                 seedOrbit(from: pose, focus: focus)
             }
             viewer.scenicShot = nil
             viewer.scenicDrift = 0
+            viewer.scenicCenterOnBody = false
             viewer.customPose = nil
         }
         releaseSleepFraming()
@@ -526,12 +534,14 @@ final class AppModel: ObservableObject {
             showSettings = true
             return
         case "touropen":
-            // Pin the opening composition directly. startTour() during AppModel.init()
-            // can lose the first frame (TourDirector is created with a weak model).
-            applyLaunchComposition(.saturnMoonClose)
+            // A settled tour frame centred on a planet (Jupiter), UI hidden. The live tour
+            // shuffles this among every other body-centred shot; the screenshot pins one.
+            startTour(course: [.scenic(.jupiter)])
             viewing = true
-            touring = true
-            playTourMusic()
+            return
+        case "tour2":
+            startTour(course: [.scenic(.earthMars)])
+            viewing = true
             return
         case "tourfly":
             viewing = true
@@ -543,18 +553,19 @@ final class AppModel: ObservableObject {
             options.belt = true
             options.comets = true
             playTourMusic()
-            tour.startHeldFly(from: 0, to: 1, progress: 0.45)
+            tour.startHeldFly(from: .scenic(.jupiter), to: .scenic(.earthMars), progress: 0.45)
             return
         case "tour0", "tourjupiter", "toursaturn", "tourbelt":
+            // Named body stops (belt/sun are no longer in the live course; screenshots still
+            // request them by starting a one-leg course when the body is allowed).
             let target: [String: TourStop] = ["tour0": .body(.sun), "tourjupiter": .body(.jupiter),
                                               "toursaturn": .body(.saturn), "tourbelt": .belt]
-            let i = TourLeg.all.firstIndex(of: .stop(target[name]!)) ?? ScenicFraming.tourOpening.count
-            startTour(at: i)
+            startTour(course: [.stop(target[name]!)])
             return
         case "barlive":
             applyLaunchComposition(.jupiter)
             viewing = false
-            setRate(86_400)   // not LIVE, so the red LIVE button is visible
+            setRate(86_400)   // not LIVE, so the red LIVE button reads as an action
             return
         case "tourmusic":
             applyLaunchComposition(.earthMars)

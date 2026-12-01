@@ -60,4 +60,21 @@ final class ScenicFramingTests: XCTestCase {
         XCTAssertEqual(end, d1, accuracy: 1)
         XCTAssertLessThan(TourFlight.mixDistance(from: d0, to: d1, u: 0.2), d0)
     }
+
+    func testTourShotsCentreOnABody() {
+        let st = Ephemeris.state(jd: jd)
+        XCTAssertFalse(ScenicFraming.tourShots.contains(.sunStreak))
+        XCTAssertFalse(ScenicFraming.tourShots.contains(.sunComet))
+        XCTAssertFalse(ScenicFraming.tourShots.isEmpty)
+        for shot in ScenicFraming.tourShots {
+            let id = ScenicFraming.focus(of: shot)
+            switch Catalog.body(id).kind {
+            case .planet, .moon, .dwarf: break
+            default: XCTFail("\(shot) focuses \(id), which is not a planet, moon or dwarf")
+            }
+            let pose = ScenicFraming.tourPose(shot, state: st)
+            let miss = length(pose.lookAt - st[id])
+            XCTAssertLessThan(miss, 1, "\(shot) tour look-at is not on the focused body")
+        }
+    }
 }

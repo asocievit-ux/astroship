@@ -41,6 +41,7 @@ final class ViewerState: @unchecked Sendable {
     private var _customPose: CameraPose?
     private var _scenicShot: ScenicShot?
     private var _scenicDrift = 0.0
+    private var _scenicCenterOnBody = false
     private var _fly: FlyTransition?
     private var _mode: FrameMode = .heliocentric
     private var _options = DisplayOptions()
@@ -65,6 +66,8 @@ final class ViewerState: @unchecked Sendable {
     var scenicShot: ScenicShot? { get { locked { _scenicShot } } set { locked { _scenicShot = newValue } } }
     /// 0...1 progress through a scenic shot's slow drift (used with scenicShot).
     var scenicDrift: Double { get { locked { _scenicDrift } } set { locked { _scenicDrift = min(max(newValue, 0), 1) } } }
+    /// When true, the renderer snaps the scenic look-at to the focused planet/moon.
+    var scenicCenterOnBody: Bool { get { locked { _scenicCenterOnBody } } set { locked { _scenicCenterOnBody = newValue } } }
     var fly: FlyTransition? { get { locked { _fly } } set { locked { _fly = newValue } } }
     var mode: FrameMode { get { locked { _mode } } set { locked { _mode = newValue } } }
     var options: DisplayOptions { get { locked { _options } } set { locked { _options = newValue } } }

@@ -471,7 +471,11 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
                 let p = SleepFraming.pose(sun: st[.sun], saturn: st[.saturn])
                 return CameraPose(position: p.position, lookAt: p.lookAt)
             }
-            if let shot = state.scenicShot { return ScenicFraming.pose(shot, state: st, drift: state.scenicDrift) }
+            if let shot = state.scenicShot {
+                return state.scenicCenterOnBody
+                    ? ScenicFraming.tourPose(shot, state: st, drift: state.scenicDrift)
+                    : ScenicFraming.pose(shot, state: st, drift: state.scenicDrift)
+            }
             return nil
         }()
         if let pose = locked {
