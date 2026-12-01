@@ -45,20 +45,27 @@ enum UFOSpots {
                      pinned: Bool = true) -> CameraPose {
         switch spot {
         case .cydonia:
-            return surfacePose(id: .mars, lat: 40.75, lonEast: -9.46, altitude: 22, state: st)
+            return surfacePose(id: .mars, lat: 40.75, lonEast: -9.46, altitude: 55, state: st)
         case .moonBase:
-            return surfacePose(id: .moon, lat: -15.0, lonEast: 178.0, altitude: 16, state: st)
+            return surfacePose(id: .moon, lat: -15.0, lonEast: 178.0, altitude: 28, state: st)
         case .phobosMonolith:
-            return surfacePose(id: .phobos, lat: 7.4, lonEast: -159.6, altitude: 2.8, state: st)
+            return surfacePose(id: .phobos, lat: 7.4, lonEast: -159.6, altitude: 5.5, state: st)
         case .apollo:
             return clusterPose(center: apolloCenter(now: now, st: st, pinned: pinned),
                                focus: st[.moon], sun: st[.sun], distance: 140, side: 40)
         case .blackKnight:
             let p = blackKnight(now: now, st: st)
-            return clusterPose(center: p, focus: st[.earth], sun: st[.sun], distance: 55, side: 18)
+            let earth = st[.earth]
+            let sep = p - earth
+            var side = cross(sep, st[.sun] - earth)
+            if length(side) < 1 { side = cross(sep, V3(0, 0, 1)) }
+            if length(side) < 1 { side = V3(1, 0, 0) }
+            side = normalize(side)
+            let cam = p + normalize(sep) * 120 + side * 280 + normalize(st[.sun] - p) * 80
+            return CameraPose(position: cam, lookAt: p, up: V3(0, 0, 1))
         case .saturnObject:
             let p = saturnObject(now: now, st: st)
-            return clusterPose(center: p, focus: st[.saturn], sun: st[.sun], distance: 18_000, side: 6_000)
+            return clusterPose(center: p, focus: st[.saturn], sun: st[.sun], distance: 32_000, side: 12_000)
         case .sunAnomalies:
             let d = Catalog.body(.sun).radiusKm * 14
             var pose = ScenicFraming.sunlitStopPose(focus: st[.sun], sun: st[.sun], distanceKm: d)

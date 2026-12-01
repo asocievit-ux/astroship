@@ -342,7 +342,7 @@ final class UFOField {
 
     private func makeBlackKnight() -> SCNNode {
         let n = SCNNode()
-        let mat = metal(UIColor(white: 0.07, alpha: 1), emit: UIColor(white: 0.03, alpha: 1), emitInt: 0.05)
+        let mat = metal(UIColor(white: 0.12, alpha: 1), emit: UIColor(white: 0.16, alpha: 1), emitInt: 0.22)
         func lump(_ s: SIMD3<Float>, _ p: SIMD3<Float>, radius: Float = 0.55) {
             let sph = SCNSphere(radius: CGFloat(radius))
             sph.segmentCount = 8
@@ -375,13 +375,13 @@ final class UFOField {
     private func makeCydonia() -> SCNNode {
         let root = SCNNode()
         // Face mesa, slightly above the ellipsoid so it reads as relief.
-        let face = SCNNode(geometry: SCNPlane(width: 3.4 / SolarRenderer.unitKm,
-                                              height: 4.0 / SolarRenderer.unitKm))
+        let face = SCNNode(geometry: SCNPlane(width: 12.0 / SolarRenderer.unitKm,
+                                              height: 14.0 / SolarRenderer.unitKm))
         let fm = SCNMaterial()
         fm.lightingModel = .lambert
         fm.diffuse.contents = Self.faceTexture()
         fm.emission.contents = Self.faceTexture()
-        fm.emission.intensity = 0.12
+        fm.emission.intensity = 0.28
         fm.isDoubleSided = false
         face.geometry?.firstMaterial = fm
         let p = UFOSpots.localSurface(id: .mars, lat: 40.75, lonEast: -9.46, altitude: 0.35)
@@ -389,7 +389,7 @@ final class UFOField {
         placeOnSurface(face, local: p, normal: nrm)
         root.addChildNode(face)
 
-        let dandm = [(40.70, -9.58, 1.4), (40.68, -9.52, 0.9), (40.72, -9.62, 0.7)]
+        let dandm = [(40.62, -9.72, 4.8), (40.58, -9.58, 3.2), (40.66, -9.82, 2.6)]
         for (lat, lon, h) in dandm {
             let pyr = SCNPyramid(width: CGFloat(h * 0.9 / SolarRenderer.unitKm),
                                  height: CGFloat(h / SolarRenderer.unitKm),
@@ -401,16 +401,16 @@ final class UFOField {
             let lp = UFOSpots.localSurface(id: .mars, lat: lat, lonEast: lon, altitude: 0)
             let ln = UFOSpots.outwardNormal(id: .mars, local: lp)
             // Pyramid tip along the outward normal; base sits on the surface.
-            let tip = (lp + ln * (h * 0.5)).sceneUnits
-            node.simdPosition = tip
-            node.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: ln.sceneUnitsSafe)
+            let tip = lp + ln * (h * 0.5)
+            node.simdPosition = bodyPos(tip)
+            node.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: bodyDir(ln))
             root.addChildNode(node)
         }
         // Low "sphinx" mound east of the Face.
-        let sph = SCNSphere(radius: 0.55 / SolarRenderer.unitKm)
+        let sph = SCNSphere(radius: 1.6 / SolarRenderer.unitKm)
         sph.segmentCount = 10
         let sphN = SCNNode(geometry: sph)
-        sphN.simdScale = SIMD3<Float>(1.8, 0.7, 0.7)
+        sphN.simdScale = SIMD3<Float>(2.2, 0.75, 0.8)
         sphN.geometry?.firstMaterial = metal(UIColor(red: 0.58, green: 0.36, blue: 0.24, alpha: 1),
                                              emit: UIColor(red: 0.35, green: 0.2, blue: 0.12, alpha: 1),
                                              emitInt: 0.07)
@@ -423,13 +423,13 @@ final class UFOField {
 
     private func makeMoonBase() -> SCNNode {
         let root = SCNNode()
-        let mat = metal(UIColor(white: 0.22, alpha: 1), emit: UIColor(white: 0.18, alpha: 1), emitInt: 0.1)
+        let mat = metal(UIColor(white: 0.28, alpha: 1), emit: UIColor(white: 0.35, alpha: 1), emitInt: 0.35)
         let spots: [(Double, Double, Double, Double, Double)] = [
-            (-15.00, 178.00, 0.9, 0.28, 0.7),
-            (-15.02, 178.04, 0.55, 0.22, 0.55),
-            (-14.98, 177.96, 0.7, 0.18, 0.5),
-            (-15.03, 177.99, 0.4, 0.16, 0.4),
-            (-14.99, 178.06, 0.5, 0.14, 0.35)
+            (-15.00, 178.00, 2.4, 0.7, 1.8),
+            (-15.04, 178.08, 1.5, 0.55, 1.3),
+            (-14.97, 177.93, 1.8, 0.45, 1.2),
+            (-15.06, 177.98, 1.1, 0.4, 1.0),
+            (-14.98, 178.12, 1.3, 0.35, 0.9)
         ]
         for (lat, lon, w, h, l) in spots {
             let box = SCNBox(width: CGFloat(w / SolarRenderer.unitKm),
@@ -443,39 +443,50 @@ final class UFOField {
             n.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: nrm.sceneUnitsSafe)
             root.addChildNode(n)
         }
-        let pad = SCNCylinder(radius: 1.1 / SolarRenderer.unitKm, height: 0.04 / SolarRenderer.unitKm)
+        let pad = SCNCylinder(radius: 2.8 / SolarRenderer.unitKm, height: 0.08 / SolarRenderer.unitKm)
         pad.radialSegmentCount = 10
         let padN = SCNNode(geometry: pad)
         padN.geometry?.firstMaterial = metal(UIColor(white: 0.16, alpha: 1), emit: UIColor(white: 0.12, alpha: 1), emitInt: 0.08)
         let pp = UFOSpots.localSurface(id: .moon, lat: -15.01, lonEast: 178.02, altitude: 0.03)
         let pn = UFOSpots.outwardNormal(id: .moon, local: pp)
-        padN.simdPosition = pp.sceneUnits
-        padN.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: pn.sceneUnitsSafe)
+        padN.simdPosition = bodyPos(pp)
+        padN.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: bodyDir(pn))
         root.addChildNode(padN)
         return root
     }
 
     private func makeMonolith() -> SCNNode {
         // Exaggerated just enough to read at a close Phobos approach (~0.6 km tall).
-        let h = 0.62
-        let box = SCNBox(width: 0.12 / SolarRenderer.unitKm,
+        let h = 1.15
+        let box = SCNBox(width: 0.22 / SolarRenderer.unitKm,
                          height: CGFloat(h / SolarRenderer.unitKm),
-                         length: 0.28 / SolarRenderer.unitKm, chamferRadius: 0)
+                         length: 0.48 / SolarRenderer.unitKm, chamferRadius: 0)
         let n = SCNNode(geometry: box)
-        n.geometry?.firstMaterial = metal(UIColor(white: 0.14, alpha: 1),
-                                          emit: UIColor(white: 0.1, alpha: 1), emitInt: 0.1)
+        n.geometry?.firstMaterial = metal(UIColor(white: 0.22, alpha: 1),
+                                          emit: UIColor(white: 0.28, alpha: 1), emitInt: 0.4)
         let p = UFOSpots.localSurface(id: .phobos, lat: 7.4, lonEast: -159.6, altitude: h * 0.5)
         let nrm = UFOSpots.outwardNormal(id: .phobos, local: p)
-        n.simdPosition = p.sceneUnits
-        n.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: nrm.sceneUnitsSafe)
+        n.simdPosition = bodyPos(p)
+        n.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: bodyDir(nrm))
         let root = SCNNode()
         root.addChildNode(n)
         return root
     }
 
+    /// Positions in a body's orient node are body-fixed, not ecliptic — do not use sceneUnits.
+    private func bodyPos(_ v: V3) -> SIMD3<Float> {
+        let u = 1.0 / SolarRenderer.unitKm
+        return SIMD3<Float>(Float(v.x * u), Float(v.y * u), Float(v.z * u))
+    }
+    private func bodyDir(_ v: V3) -> SIMD3<Float> {
+        let s = SIMD3<Float>(Float(v.x), Float(v.y), Float(v.z))
+        let L = simd_length(s)
+        return L > 1e-8 ? s / L : SIMD3<Float>(0, 0, 1)
+    }
+
     private func placeOnSurface(_ node: SCNNode, local: V3, normal: V3) {
-        node.simdPosition = local.sceneUnits
-        node.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 0, 1), to: normal.sceneUnitsSafe)
+        node.simdPosition = bodyPos(local)
+        node.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 0, 1), to: bodyDir(normal))
     }
 
     private func makeWow() -> SCNNode {

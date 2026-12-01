@@ -71,7 +71,7 @@ struct BodyPicker: View {
         case .moonBase: return "building.2"
         case .apollo: return "sparkle"
         case .phobosMonolith: return "rectangle.portrait"
-        case .blackKnight: return "satellite"
+        case .blackKnight: return "moon.haze"
         case .saturnObject: return "oval"
         case .sunAnomalies: return "sun.max"
         case .oumuamua: return "airplane"
