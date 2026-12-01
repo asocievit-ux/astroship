@@ -14,8 +14,8 @@
 | Galaxy top view, sun glow, star sprite, app icon | Generated procedurally by `tools/build_assets.py` / icon script | Own work |
 
 ## Background music
-Played as an endless playlist in shuffled order (reshuffled every cycle, no back-to-back repeats). Re-encoded to AAC 128 kbps, 44.1 kHz stereo; files `Resources/Audio/bgm1-12.m4a` (track 9 resampled from 48 kHz). Every audio file in `Resources/Audio` is picked up automatically — add one with `tools/add_bgm.sh` and list it here.
-All twelve are used under the **Pixabay Content License** — summary: https://pixabay.com/service/license-summary/
+Played as an endless playlist in shuffled order (reshuffled every cycle, no back-to-back repeats). Re-encoded to AAC 128 kbps, 44.1 kHz stereo; files `Resources/Audio/bgm1–6.m4a` and `bgm8–12.m4a` (track 9 resampled from 48 kHz; bgm7 was withdrawn). Every audio file in `Resources/Audio` is picked up automatically — add one with `tools/add_bgm.sh` and list it here.
+All eleven are used under the **Pixabay Content License** — summary: https://pixabay.com/service/license-summary/
 
 | # | File | Title | Creator (Pixabay) | Pixabay page | Length |
 |---|------|-------|-------------------|--------------|--------|
@@ -25,7 +25,6 @@ All twelve are used under the **Pixabay Content License** — summary: https://p
 | 4 | bgm4.m4a | Revelation of the Misty Planet (396Hz & 528 Hz Meditation) | Siarhei_Korbut | https://pixabay.com/ja/music/瞑想-精神的な-revelation-of-the-misty-planet-396hz-amp-528-hz-meditation-471813/ | 9:55 |
 | 5 | bgm5.m4a | Sunset Glow (Relaxation Dreamy) | Siarhei_Korbut | https://pixabay.com/ja/music/モダンクラシック-sunset-glow-relaxation-dreamy-583603/ | 10:00 |
 | 6 | bgm6.m4a | Angels Lullaby 528 Hz (Short) | Siarhei_Korbut | https://pixabay.com/ja/music/瞑想-精神的な-angels-lullaby-528-hz-short-391382/ | 3:25 |
-| 7 | bgm7.m4a | 528 Hz Solar Plexus Chakra Healing | Roman_Sol | https://pixabay.com/ja/music/瞑想-精神的な-528-hz-solar-plexus-chakra-healing-553028/ | 3:15 |
 | 8 | bgm8.m4a | あなたはちゃんと守られるから、安心してね。 (Japanese female vocals) | KI-chorus (yuiko @ki+chorus) | https://pixabay.com/ja/music/合唱団-あなたはちゃんと守られるから安心してね-140690/ | 3:28 |
 | 9 | bgm9.m4a | 528 Hz Résonance Solaire Arcturienne | C-STyLe-Background | https://pixabay.com/music/ambient-alien528-hz-résonance-solaire-arcturiennealien-474194/ | 3:48 |
 | 10 | bgm10.m4a | 639 Hz Harmonie du cœur arcturien | C-STyLe-Background | https://pixabay.com/ja/music/アンビエント-エイリアン-639-hzharmonie-du-cœur-arcturien-エイリアン-559028/ | 3:49 |
@@ -33,6 +32,6 @@ All twelve are used under the **Pixabay Content License** — summary: https://p
 | 12 | bgm12.m4a | 963Hz Énergie Arcturienne | C-STyLe-Background | https://pixabay.com/music/ambient-alien963hz-énergie-arcturiennealien-463699/ | 3:24 |
 
 Notes:
-- Tracks 1, 4, 5, 6, 7 and 11 are registered with YouTube Content ID by their creators (a claim can appear on videos that contain them; this does not affect use inside the app). Tracks 8, 9, 10 and 12 are not registered with Content ID.
+- Tracks 1, 4, 5, 6 and 11 are registered with YouTube Content ID by their creators (a claim can appear on videos that contain them; this does not affect use inside the app). Tracks 8, 9, 10 and 12 are not registered with Content ID.
 - Page URLs are built from the Pixabay track IDs in the original file names (Pixabay resolves `/music/<slug>-<id>/`); verify in a browser before publishing.
 - Pixabay tracks must not be redistributed as standalone audio files; here they are only embedded in the app.

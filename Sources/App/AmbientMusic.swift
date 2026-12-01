@@ -79,8 +79,20 @@ final class AmbientMusic: ObservableObject {
         tracks = list
         excluded = excluded.intersection(list.map(\.id))
         if excluded.count >= list.count { excluded = [] }
-        if repeatOne, let id = UserDefaults.standard.string(forKey: Self.currentKey),
-           let t = list.first(where: { $0.id == id }), !excluded.contains(id) { current = t }
+        // bgm7 was removed; any saved current that is no longer in the bundle falls back to bgm3.
+        if let saved = UserDefaults.standard.string(forKey: Self.currentKey),
+           list.first(where: { $0.id == saved }) == nil {
+            if let fallback = list.first(where: { $0.id == Self.firstTrackId }) {
+                current = fallback
+                UserDefaults.standard.set(fallback.id, forKey: Self.currentKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.currentKey)
+                current = nil
+            }
+        } else if repeatOne, let id = UserDefaults.standard.string(forKey: Self.currentKey),
+                  let t = list.first(where: { $0.id == id }), !excluded.contains(id) {
+            current = t
+        }
         guard let fmt = format, !tracks.isEmpty else { return false }
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: fmt)
@@ -298,7 +310,6 @@ enum BGMCatalog {
         "bgm4": ("Revelation of the Misty Planet", "Siarhei Korbut"),
         "bgm5": ("Sunset Glow", "Siarhei Korbut"),
         "bgm6": ("Angels Lullaby 528 Hz", "Siarhei Korbut"),
-        "bgm7": ("528 Hz Solar Plexus Chakra Healing", "Roman Sol"),
         "bgm8": ("あなたはちゃんと守られるから、安心してね。", "KI-chorus"),
         "bgm9": ("528 Hz Résonance Solaire Arcturienne", "C-STyLe-Background"),
         "bgm10": ("639 Hz Harmonie du cœur arcturien", "C-STyLe-Background"),
