@@ -34,6 +34,7 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
     private var trailHeads: [BodyID: SCNNode] = [:]
     private var orbitBuiltRel: [BodyID: V3] = [:]
     private var orbitHeads: [BodyID: SCNNode] = [:]
+    private var orbitFineNodes: [BodyID: SCNNode] = [:]
     private var headColor: [BodyID: SIMD3<Float>] = [:]
     private var orbitBuiltAt: [BodyID: Double] = [:]
     private let sunTrailNode = SCNNode()
@@ -298,13 +299,13 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
 
     private func orbitSegmentCount(_ b: Body) -> Int {
         switch b.kind {
-        case .comet: return 1080
-        case .moon: return b.id == .moon ? 720 : 480
-        default: return 720
+        case .comet: return 2160
+        case .moon: return b.id == .moon ? 1440 : 960
+        default: return 1440
         }
     }
 
-    private func rebuildOrbits(jd: Double) {
+    private func rebuildOrbits(jd: Double, cameraKm: V3) {
         for body in Catalog.all where body.kind != .star {
             if let t = orbitBuiltAt[body.id], abs(jd - t) < orbitRefreshDays(body) { continue }
             orbitBuiltAt[body.id] = jd
@@ -316,6 +317,44 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             let g = Geo.lineStrip(f, colors: Array(repeating: c, count: f.count), closed: true)
             let node = lineNode(&orbitNodes, body.id, order: 5)
             node.geometry = g
+        }
+        refineOrbitsNearCamera(jd: jd, cameraKm: cameraKm)
+    }
+
+    /// When the camera is close to an orbit, the full-loop polyline is too coarse
+    /// (segments look like chords). Overlay a densely sampled open arc around the
+    /// body, covering the visible stretch, so the path stays a smooth ellipse.
+    private func refineOrbitsNearCamera(jd: Double, cameraKm: V3) {
+        for body in Catalog.all where body.kind != .star {
+            let fine = lineNode(&orbitFineNodes, body.id, order: 6)
+            let parentNode = orbitNodes[body.id]
+            let hidden = parentNode?.isHidden ?? true
+            fine.isHidden = hidden
+            guard !hidden else { continue }
+            fine.simdPosition = parentNode?.simdPosition ?? .zero
+            let parentKm: V3
+            if let p = body.parent {
+                parentKm = Ephemeris.position(p, jd: jd)
+            } else {
+                parentKm = .zero
+            }
+            let rel = Ephemeris.relativeToParent(body.id, jd: jd)
+            let a = max(length(rel), 1)
+            let camRel = cameraKm - parentKm
+            let camDist = max(length(camRel - rel), 1)
+            let coarseSeg = 2 * .pi * a / Double(orbitSegmentCount(body))
+            // A coarse segment subtending more than ~1.5° at the camera is visibly polygonal.
+            guard coarseSeg > camDist * 0.026 else { fine.isHidden = true; continue }
+            let halfVis = camDist * tan(ScenicFraming.fovY / 2) * 1.6
+            let frac = min(0.25, max(0.006, (halfVis * 2.4) / (2 * .pi * a)))
+            let targetSeg = max(camDist * 0.012, 1)
+            let n = min(720, max(193, Int((2 * .pi * a * 2 * frac) / targetSeg)))
+            let pts = Ephemeris.orbitArc(body.id, jd: jd, fromFraction: -frac, toFraction: frac, count: n | 1)
+            guard pts.count >= 2 else { fine.isHidden = true; continue }
+            let c = SIMD3<Float>(Float(body.color.0), Float(body.color.1), Float(body.color.2)) * (body.kind == .moon ? 0.35 : 0.45)
+            let f = pts.map { $0.sceneUnits }
+            fine.geometry = Geo.lineStrip(f, colors: Array(repeating: c, count: f.count), closed: false)
+            if let m = parentNode?.geometry?.firstMaterial { fine.geometry?.firstMaterial = m }
         }
     }
 
@@ -486,7 +525,8 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         sunLight.simdPosition = sunRel
 
         // Camera: tour / launch / sleep / picker approach may supply an explicit ecliptic pose;
-        // otherwise orbit the focus.
+        // otherwise orbit the focus. Tour is evaluated from this same `st` (after the bodies
+        // were placed) so a tiny, fast moon is followed rigidly with no float jitter.
         let camPos: SIMD3<Float>
         let zNear: Double
         let locked: CameraPose? = {
@@ -499,6 +539,7 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             }
             // Continue the arrival pose, locked to the moving body — do not snap to the orbit camera.
             if let pose = state.followPose() { return pose }
+            if let pose = state.tourPose(state: st, now: now) { return pose }
             if let p = state.customPose { return p }
             if state.sleepFraming {
                 let p = SleepFraming.pose(sun: st[.sun], saturn: st[.saturn])
@@ -543,21 +584,25 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
 
         // Orbits / trails / belt
         if mode != lastMode { lastMode = mode; trailCache.removeAll() }
-        rebuildOrbits(jd: jd)
+        let camEcl = focusKm + V3(Double(camPos.x), -Double(camPos.z), Double(camPos.y)) * Self.unitKm
+        rebuildOrbits(jd: jd, cameraKm: camEcl)
         let showOrbits = options.orbits && mode == .heliocentric
         for (id, node) in orbitNodes {
             let body = Catalog.body(id)
             node.isHidden = !(showOrbits && visible(body, options))
             if node.isHidden {
                 orbitHeads[id]?.isHidden = true
+                orbitFineNodes[id]?.isHidden = true
                 continue
             }
             let parentRel = body.parent.map { containers[$0.rawValue].simdPosition } ?? sunRel
             node.simdPosition = parentRel
+            orbitFineNodes[id]?.simdPosition = parentRel
             if body.kind == .moon, body.parent != nil {
                 // only near the parent, so moon orbits do not clutter the overview
                 let a = length(Ephemeris.relativeToParent(id, jd: jd)) / Self.unitKm
                 node.isHidden = Double(simd_length(parentRel - camPos)) > a * 60
+                if node.isHidden { orbitFineNodes[id]?.isHidden = true }
             }
             // Live head: join the path (built at orbitBuiltAt) to the body's exact
             // parent-relative position this frame, so the planet cannot sit off the line.

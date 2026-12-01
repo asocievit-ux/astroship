@@ -35,6 +35,10 @@ public enum TourFlight {
 
     public static func interpolate(from: CameraPose, to: CameraPose, t: Double) -> CameraPose {
         let u = min(max(t, 0), 1)
+        // Exact endpoints: a tour fly must start on the current pose and finish on
+        // the live destination with no last-frame mix or snap.
+        if u <= 0 { return from }
+        if u >= 1 { return to }
         let target = to.lookAt
         let d0 = max(length(from.position - target), 1)
         let d1 = max(length(to.position - target), 1)

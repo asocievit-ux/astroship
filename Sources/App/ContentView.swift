@@ -84,7 +84,7 @@ struct ContentView: View {
 struct SleepMessageBanner: View {
     var onDismiss: () -> Void
     var body: some View {
-        Text(L("sleep.started"))
+        Text(L("sleep.started", L("sleep.duration", Fmt.number(Double(SleepTimer.shared.durationMinutes), digits: 0))))
             .font(.body)
             .multilineTextAlignment(.center)
             .padding(.horizontal, 22)
@@ -146,6 +146,7 @@ struct TopBar: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
         HStack(alignment: .center, spacing: 6) {
             VStack(alignment: .leading, spacing: 2) {
                 if model.isLive {
@@ -188,6 +189,17 @@ struct TopBar: View {
         }
         .padding(.top, 6)
         .zIndex(10)
+        if model.showOrbitMenu {
+            // Leading-aligned inside the already padded top bar so the menu stays
+            // within the safe-area margins on every iPhone (SE through Pro Max),
+            // iPad, LTR and Hebrew RTL — never clipped off the left (or leading) edge.
+            OrbitDisplayMenu()
+                .environmentObject(model)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 6)
+                .zIndex(20)
+        }
+        } // VStack
     }
 }
 
@@ -216,14 +228,6 @@ struct ModeToggle: View {
         }
         .accessibilityLabel(L("frame.orbitDisplay"))
         .accessibilityValue(L(display.titleKey))
-        .overlay(alignment: .topTrailing) {
-            if model.showOrbitMenu {
-                OrbitDisplayMenu()
-                    .environmentObject(model)
-                    .offset(y: 42)
-            }
-        }
-        .zIndex(model.showOrbitMenu ? 20 : 0)
         if embedded { btn } else { btn.padding(3).glass() }
     }
 }
@@ -238,7 +242,7 @@ struct OrbitDisplayMenu: View {
             row(.none, "circle.slash", L("frame.noOrbit"))
         }
         .padding(.vertical, 6)
-        .frame(minWidth: 280)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .glass()
         .shadow(color: .black.opacity(0.45), radius: 16, y: 6)
         .accessibilityLabel(L("frame.orbitDisplay"))
@@ -256,7 +260,8 @@ struct OrbitDisplayMenu: View {
                     }
                 }
                 .frame(width: 22)
-                Text(title).font(.body)
+                Text(title).font(.body).multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 12)
                 if on {
                     Image(systemName: "checkmark")

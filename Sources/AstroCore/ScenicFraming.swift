@@ -87,7 +87,7 @@ public enum ScenicFraming {
     public static let pickerArrivalFill = 0.30
 
     /// Quarter-phase for a picker arrival on a planet: terminator vertical, lit side on the right.
-    public static let pickerPhaseAngle = rad(90)
+    public static let pickerPhaseAngle = tourPhaseAngle
 
     public static func distanceForWidthFill(radiusKm: Double, fill: Double, aspect: Double = portraitAspect) -> Double {
         let fovX = 2 * atan(tan(fovY / 2) * max(aspect, 0.05))
@@ -186,10 +186,9 @@ public enum ScenicFraming {
         return CameraPose(position: m + face * distanceKm, lookAt: m, up: camUp)
     }
 
-    /// Picker arrival pose. Planets and dwarfs: half-lit (~90° phase), terminator vertical
-    /// through the centre, lit side on the right, globe ~30% of the width. Moons: parent
-    /// planet in the background, reasonably lit (same as a tour stop). The flight itself
-    /// is a straight line from the current camera to this pose.
+    /// Picker arrival pose. Planets, dwarfs and the Sun: sunlit side (~30° phase), same
+    /// as a tour stop, globe ~30% of the width. Moons: parent planet in the background,
+    /// reasonably lit (same as a tour stop). The flight itself is a straight line to this pose.
     public static func pickerArrivalPose(id: BodyID, state: EphemerisState, distanceKm: Double,
                                         fromCamera: V3, fromUp: V3) -> CameraPose {
         _ = fromCamera; _ = fromUp
@@ -197,10 +196,7 @@ public enum ScenicFraming {
         if body.kind == .moon, let parent = body.parent, parent != .sun {
             return tourStopPose(id: id, state: state, distanceKm: distanceKm)
         }
-        if body.kind == .star {
-            return sunlitStopPose(focus: state[id], sun: state[.sun], distanceKm: distanceKm)
-        }
-        return pickerPlanetPose(focus: state[id], sun: state[.sun], distanceKm: distanceKm)
+        return sunlitStopPose(focus: state[id], sun: state[.sun], distanceKm: distanceKm)
     }
 
     /// Half-lit planet: camera 90° from the Sun so the terminator is a vertical midline

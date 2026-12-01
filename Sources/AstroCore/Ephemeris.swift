@@ -88,4 +88,21 @@ public enum Ephemeris {
             }
         }
     }
+
+    /// An open arc of the same parent-relative orbit, from `fromFraction` to `toFraction`
+    /// of one period (`0` is the body's position at `jd`). Used to tessellate the stretch
+    /// of orbit near the camera more densely than the full closed loop.
+    public static func orbitArc(_ id: BodyID, jd: Double, fromFraction: Double, toFraction: Double,
+                                count: Int) -> [V3] {
+        switch Catalog.body(id).orbit {
+        case .none: return []
+        default:
+            let period = Catalog.periodDays(id, jd: jd) ?? 365.25
+            let n = max(count, 2)
+            return (0..<n).map { k in
+                let f = fromFraction + (toFraction - fromFraction) * Double(k) / Double(n - 1)
+                return relativeToParent(id, jd: jd + period * f)
+            }
+        }
+    }
 }

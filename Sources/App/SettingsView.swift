@@ -25,21 +25,6 @@ struct SettingsView: View {
                             Text(L("settings.language"))
                         }
                     }
-                }
-                Section(L("settings.display")) {
-                    Button {
-                        model.startSleepMode()
-                        dismiss()
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "moon.zzz").foregroundStyle(.secondary).frame(width: 22)
-                            Text(L("sleep.mode"))
-                            Spacer()
-                        }
-                        .contentShape(Rectangle())
-                        .foregroundStyle(.primary)
-                    }
-                    .buttonStyle(.plain)
                     NavigationLink { MusicView() } label: {
                         HStack(spacing: 12) {
                             Image(systemName: "music.note").foregroundStyle(.secondary).frame(width: 22)
@@ -48,9 +33,9 @@ struct SettingsView: View {
                             if !musicOn { Text(L("sleep.off")).foregroundStyle(.secondary) }
                         }
                     }
-                    Picker(selection: $sleepTimer.minutes) {
+                    Picker(selection: $sleepTimer.durationMinutes) {
                         ForEach(SleepTimer.choices, id: \.self) { m in
-                            Text(m == 0 ? L("sleep.off") : L("sleep.minutes", Fmt.number(Double(m), digits: 0))).tag(m)
+                            Text(L("sleep.minutes", Fmt.number(Double(m), digits: 0))).tag(m)
                         }
                     } label: {
                         HStack(spacing: 12) {

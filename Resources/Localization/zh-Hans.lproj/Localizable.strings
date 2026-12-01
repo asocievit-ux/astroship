@@ -119,7 +119,8 @@
 "sleep.mode" = "睡眠";
 "sleep.off" = "关闭";
 "sleep.remaining" = "剩余 %@";
-"sleep.started" = "已开始睡眠模式。30 分钟后音乐会停止，屏幕将熄灭。";
+"sleep.duration" = "%@ 分钟";
+"sleep.started" = "已开始睡眠模式。%@后音乐会停止，屏幕将熄灭。";
 "sleep.title" = "睡眠定时器";
 "speed.dayPerSec" = "1天/秒";
 "speed.decadePerSec" = "10年/秒";

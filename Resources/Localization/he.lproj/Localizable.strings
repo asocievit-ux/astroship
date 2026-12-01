@@ -119,7 +119,8 @@
 "sleep.mode" = "שינה";
 "sleep.off" = "כבוי";
 "sleep.remaining" = "נעצר בעוד %@";
-"sleep.started" = "מצב שינה התחיל. בעוד 30 דקות המוזיקה תיעצר והמסך ייכבה.";
+"sleep.duration" = "%@ דקות";
+"sleep.started" = "מצב שינה התחיל. בעוד %@ המוזיקה תיעצר והמסך ייכבה.";
 "sleep.title" = "טיימר שינה";
 "speed.dayPerSec" = "יום/שנ׳";
 "speed.decadePerSec" = "עשור/שנ׳";

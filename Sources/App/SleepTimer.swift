@@ -2,17 +2,28 @@ import Foundation
 import SwiftUI
 import UIKit
 
-/// Sleep timer (Settings). When it runs out: the music fades out and stops, the 3D view stops
-/// rendering, and the system idle timer is re-enabled so the device locks itself. The app keeps
-/// running (no exit()). A tap on the screen wakes everything up again.
+/// Sleep timer. Settings stores a preferred duration (`durationMinutes`, persisted).
+/// The top-bar moon.zzz button starts a countdown of that length: when it runs out
+/// the music fades, the 3D view stops rendering, and the system idle timer is
+/// re-enabled so the device can lock. A tap on the screen wakes everything up.
 @MainActor
 final class SleepTimer: ObservableObject {
     static let shared = SleepTimer()
-    static let choices = [0, 15, 30, 45, 60, 90, 120]   // minutes; 0 = off
+    static let choices = [15, 30, 45, 60, 90, 120]   // minutes
+    static let defaultMinutes = 30
+    static let durationKey = "sleepTimerMinutes"
 
-    @Published var minutes = 0 { didSet { restart() } }
+    /// Preferred duration for the top-bar sleep button. Changing it does not start a timer.
+    @Published var durationMinutes: Int {
+        didSet { UserDefaults.standard.set(durationMinutes, forKey: Self.durationKey) }
+    }
     @Published private(set) var endDate: Date?
     @Published private(set) var asleep = false
+    /// Minutes remaining on a running countdown (0 if none).
+    var runningMinutes: Int {
+        guard let end = endDate else { return 0 }
+        return max(0, Int(end.timeIntervalSinceNow / 60))
+    }
 
     /// Set by the app: pauses / resumes rendering.
     var onSleep: (() -> Void)?
@@ -20,16 +31,18 @@ final class SleepTimer: ObservableObject {
 
     private var timer: Timer?
 
-    /// Start (or restart) a timer of `m` minutes. Setting `minutes` alone would no-op if it is
-    /// already that value.
-    func start(minutes m: Int) {
-        if minutes == m { restart() } else { minutes = m }
+    private init() {
+        let saved = UserDefaults.standard.object(forKey: Self.durationKey) as? Int
+        let v = saved ?? Self.defaultMinutes
+        durationMinutes = Self.choices.contains(v) ? v : Self.defaultMinutes
     }
 
-    private func restart() {
+    /// Start (or restart) a timer. `m` defaults to the Settings duration.
+    func start(minutes m: Int? = nil) {
+        let mins = m ?? durationMinutes
         timer?.invalidate(); timer = nil
-        guard minutes > 0 else { endDate = nil; return }
-        let end = Date().addingTimeInterval(TimeInterval(minutes * 60))
+        guard mins > 0 else { endDate = nil; return }
+        let end = Date().addingTimeInterval(TimeInterval(mins * 60))
         endDate = end
         timer = Timer.scheduledTimer(withTimeInterval: end.timeIntervalSinceNow, repeats: false) { _ in
             Task { @MainActor in SleepTimer.shared.fire() }
@@ -44,7 +57,6 @@ final class SleepTimer: ObservableObject {
     private func fire() {
         timer?.invalidate(); timer = nil
         endDate = nil
-        minutes = 0
         asleep = true
         AmbientMusic.shared.fadeOutAndStop(seconds: 8)
         onSleep?()

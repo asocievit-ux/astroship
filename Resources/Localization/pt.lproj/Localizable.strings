@@ -119,7 +119,8 @@
 "sleep.mode" = "Sono";
 "sleep.off" = "Desligado";
 "sleep.remaining" = "Para em %@";
-"sleep.started" = "O modo de sono começou. Em 30 minutos a música para e a tela apaga.";
+"sleep.duration" = "%@ minutos";
+"sleep.started" = "O modo de sono começou. Em %@ a música para e a tela apaga.";
 "sleep.title" = "Timer de sono";
 "speed.dayPerSec" = "1 dia/s";
 "speed.decadePerSec" = "10 anos/s";

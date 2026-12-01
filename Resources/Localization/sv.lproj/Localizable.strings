@@ -119,7 +119,8 @@
 "sleep.mode" = "Sömn";
 "sleep.off" = "Av";
 "sleep.remaining" = "Stoppar om %@";
-"sleep.started" = "Viloläget har startat. Om 30 minuter stannar musiken och skärmen släcks.";
+"sleep.duration" = "%@ minuter";
+"sleep.started" = "Viloläget har startat. Om %@ stannar musiken och skärmen släcks.";
 "sleep.title" = "Insomningstimer";
 "speed.dayPerSec" = "1 dag/s";
 "speed.decadePerSec" = "10 år/s";

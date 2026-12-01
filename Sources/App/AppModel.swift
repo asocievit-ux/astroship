@@ -1,5 +1,6 @@
 import simd
 import Foundation
+import QuartzCore
 import SwiftUI
 import AstroCore
 
@@ -216,6 +217,7 @@ final class AppModel: ObservableObject {
         viewer.fly = nil
         viewer.approachFly = nil
         viewer.clearFollowLock()
+        viewer.clearTourCamera()
     }
 
     /// Sleep timer: stop / restart SceneKit rendering (the simulated clock keeps its own time).
@@ -252,12 +254,13 @@ final class AppModel: ObservableObject {
         tour.start(course: course)   // nil → a freshly shuffled course, random first shot
         // Belt-and-suspenders: if start() returned early (weak model during init),
         // still lock the first cinematic shot so the opening is not the orbit camera.
-        if let first = tour.course.first, case .scenic(let shot) = first,
-           viewer.scenicShot == nil, viewer.customPose == nil {
-            viewer.scenicShot = shot
-            viewer.scenicCenterOnBody = true
-            viewer.focus = ScenicFraming.focus(of: shot)
-            focus = viewer.focus
+        if let first = tour.course.first, !viewer.hasTourCamera {
+            if case .scenic(let shot) = first, viewer.scenicShot == nil, viewer.customPose == nil {
+                viewer.scenicShot = shot
+                viewer.scenicCenterOnBody = true
+                viewer.focus = ScenicFraming.focus(of: shot)
+                focus = viewer.focus
+            }
         }
         options.orbits = false
         options.trails = false
@@ -269,7 +272,8 @@ final class AppModel: ObservableObject {
     /// Time is already 1× LIVE during the tour; an early exit leaves it that way.
     func endTour(finished: Bool = false, restoreControls: Bool = true) {
         guard touring else { return }
-        if let pose = viewer.customPose {
+        if let pose = viewer.lastTourPose ?? viewer.tourPose(state: Ephemeris.state(jd: viewer.clock.jd),
+                                                             now: CACurrentMediaTime()) ?? viewer.customPose {
             seedOrbit(from: pose, focus: viewer.focus)
         } else if let shot = viewer.scenicShot {
             let st = Ephemeris.state(jd: viewer.clock.jd)
@@ -313,10 +317,10 @@ final class AppModel: ObservableObject {
 
     // MARK: Sleep mode
 
-    /// Settings > Sleep: close Settings, settle on the Saturn-looking-inward view, run time at 1×
+    /// Top-bar moon.zzz (or a screenshot): settle on the Saturn-looking-inward view, run time at 1×
     /// (now / LIVE), start "Revelation of the Misty Planet" then continue the playlist, start a
-    /// 30-minute sleep timer (music fades, the device may auto-lock; the app does not call exit()),
-    /// and show a short on-screen note.
+    /// sleep timer of the duration chosen in Settings (music fades, the device may auto-lock; the
+    /// app does not call exit()), and show a short on-screen note.
     func startSleepMode(showMessage: Bool = true, holdMessage: Bool = false) {
         endTour(restoreControls: false)
         clearLockedCamera()
@@ -343,7 +347,7 @@ final class AppModel: ObservableObject {
         } else {
             music.setEnabled(true)
         }
-        SleepTimer.shared.start(minutes: 30)
+        SleepTimer.shared.start()
         presentSleepMessage(show: showMessage, hold: holdMessage)
     }
 
@@ -640,6 +644,17 @@ final class AppModel: ObservableObject {
             setOrbitDisplay(.none)
             showOrbitMenu = true
             return
+        case "orbitclose":
+            // Close-up of Saturn with Sun-centred orbit lines, to check they stay smooth.
+            viewing = false
+            showInfo = false
+            setOrbitDisplay(.solar)
+            let st = Ephemeris.state(jd: viewer.clock.jd)
+            let d = Catalog.body(.saturn).radiusKm * 8
+            let pose = ScenicFraming.sunlitStopPose(focus: st[.saturn], sun: st[.sun], distanceKm: d)
+            seedOrbit(from: pose, focus: .saturn)
+            setRate(1)
+            return
         case "tourname":
             // Settled tour stop, UI hidden, arrival name held in the top leading corner.
             startTour(course: [.scenic(.jupiter)])
@@ -651,6 +666,12 @@ final class AppModel: ObservableObject {
             startTour(course: [.stop(.body(.io))])
             viewing = true
             showArrivalName(for: .io, hold: true)
+            return
+        case "tourphobos":
+            // Tour stop of Phobos, Mars in the background, name held, chrome hidden.
+            startTour(course: [.stop(.body(.phobos))])
+            viewing = true
+            showArrivalName(for: .phobos, hold: true)
             return
         case "pickmoon":
             // Picker arrival at Io, Jupiter visible behind, name held, bars on.
@@ -731,7 +752,7 @@ final class AppModel: ObservableObject {
         case "settings":
             applyOpeningView()
             viewing = false
-            SleepTimer.shared.minutes = 30
+            SleepTimer.shared.durationMinutes = 30
             showSettings = true
             return
         case "touropen":

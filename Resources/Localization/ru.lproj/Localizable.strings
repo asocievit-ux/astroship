@@ -119,7 +119,8 @@
 "sleep.mode" = "Сон";
 "sleep.off" = "Выкл.";
 "sleep.remaining" = "Остановка через %@";
-"sleep.started" = "Режим сна включён. Через 30 минут музыка остановится, и экран погаснет.";
+"sleep.duration" = "%@ мин.";
+"sleep.started" = "Режим сна включён. Через %@ музыка остановится, и экран погаснет.";
 "sleep.title" = "Таймер сна";
 "speed.dayPerSec" = "1 день/с";
 "speed.decadePerSec" = "10 лет/с";
