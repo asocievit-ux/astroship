@@ -153,4 +153,6 @@
 "unit.lightSeconds" = "luz: %@ s";
 "unit.years" = "%@ años";
 "view.mode" = "Modo contemplación";
+"vision.back" = "Volver";
+"vision.enter" = "Entrar al espacio";
 "vision.immersive" = "Sistema solar inmersivo";

@@ -153,4 +153,6 @@
 "unit.lightSeconds" = "אור: %@ שנ׳";
 "unit.years" = "%@ שנים";
 "view.mode" = "מצב צפייה";
+"vision.back" = "חזרה";
+"vision.enter" = "כניסה לחלל";
 "vision.immersive" = "מערכת השמש סביבך";

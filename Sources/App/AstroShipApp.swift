@@ -48,9 +48,10 @@ struct AstroShipApp: App {
         ImmersiveSpace(id: "orrery") {
             SolarImmersiveView()
                 .environmentObject(model)
+                .appLanguage(lang)
                 .onDisappear { model.immersiveOpen = false }
         }
-        .immersionStyle(selection: .constant(.mixed), in: .mixed)
+        .immersionStyle(selection: .constant(.full), in: .full)
         #endif
     }
 }

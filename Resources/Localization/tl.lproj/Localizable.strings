@@ -153,4 +153,6 @@
 "unit.lightSeconds" = "liwanag: %@ s";
 "unit.years" = "%@ taon";
 "view.mode" = "Viewing mode";
+"vision.back" = "Bumalik";
+"vision.enter" = "Pumasok sa kalawakan";
 "vision.immersive" = "Immersive na Solar System";

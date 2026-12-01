@@ -93,6 +93,8 @@ UI = {
  "settings.language": ["Language", "言語", "语言", "Idioma", "Idioma", "Langue", "Sprache", "Wika", "Язык", "Språk", "שפה"],
  "language.system": ["System default", "システム設定", "跟随系统", "Predeterminado del sistema", "Padrão do sistema", "Langue du système", "Systemstandard", "Default ng system", "Как в системе", "Systemets språk", "ברירת המחדל של המערכת"],
  "vision.immersive": ["Immersive Solar System", "没入型の太陽系", "沉浸式太阳系", "Sistema solar inmersivo", "Sistema Solar imersivo", "Système solaire immersif", "Immersives Sonnensystem", "Immersive na Solar System", "Солнечная система вокруг вас", "Immersivt solsystem", "מערכת השמש סביבך"],
+ "vision.enter": ["Enter Space", "宇宙に入る", "进入宇宙", "Entrar al espacio", "Entrar no espaço", "Entrer dans l’espace", "Weltraum betreten", "Pumasok sa kalawakan", "Войти в космос", "Gå in i rymden", "כניסה לחלל"],
+ "vision.back":  ["Back", "戻る", "返回", "Volver", "Voltar", "Retour", "Zurück", "Bumalik", "Назад", "Tillbaka", "חזרה"],
  "tour.start":   ["Tour", "ツアー", "巡游", "Recorrido", "Passeio", "Visite", "Rundflug", "Paglilibot", "Экскурсия", "Rundtur", "סיור"],
  "tour.music":   ["Tour music", "ツアーの音楽", "巡游音乐", "Música del recorrido", "Música do passeio", "Musique de la visite", "Rundflug-Musik", "Musika ng paglilibot", "Музыка экскурсии", "Musik för rundturen", "מוזיקת הסיור"],
  "view.mode":    ["Viewing mode", "鑑賞モード", "观赏模式", "Modo contemplación", "Modo contemplação", "Mode contemplation", "Betrachtungsmodus", "Viewing mode", "Режим просмотра", "Visningsläge", "מצב צפייה"],

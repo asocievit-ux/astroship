@@ -153,4 +153,6 @@
 "unit.lightSeconds" = "свет: %@ с";
 "unit.years" = "%@ лет";
 "view.mode" = "Режим просмотра";
+"vision.back" = "Назад";
+"vision.enter" = "Войти в космос";
 "vision.immersive" = "Солнечная система вокруг вас";

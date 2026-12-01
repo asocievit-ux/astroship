@@ -153,4 +153,6 @@
 "unit.lightSeconds" = "ljus: %@ s";
 "unit.years" = "%@ år";
 "view.mode" = "Visningsläge";
+"vision.back" = "Tillbaka";
+"vision.enter" = "Gå in i rymden";
 "vision.immersive" = "Immersivt solsystem";
