@@ -114,14 +114,12 @@
 "settings.music" = "音乐";
 "settings.scaleNote" = "大小和距离都按真实比例，所以行星相对于它们之间的空间非常小。点按天体附近或从列表中选择，即可飞过去。";
 "settings.title" = "设置";
-"settings.ufo" = "UFO模式";
 "settings.version" = "版本";
-"sleep.duration" = "%@ 分钟";
 "sleep.minutes" = "%@分钟";
 "sleep.mode" = "睡眠";
 "sleep.off" = "关闭";
 "sleep.remaining" = "剩余 %@";
-"sleep.started" = "已开始睡眠模式。%@后音乐会停止，屏幕将熄灭。";
+"sleep.started" = "已开始睡眠模式。30 分钟后音乐会停止，屏幕将熄灭。";
 "sleep.title" = "睡眠定时器";
 "speed.dayPerSec" = "1天/秒";
 "speed.decadePerSec" = "10年/秒";

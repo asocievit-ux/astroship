@@ -114,14 +114,12 @@
 "settings.music" = "Música";
 "settings.scaleNote" = "Tamanhos e distâncias estão em escala real, por isso os planetas são minúsculos comparados ao espaço entre eles. Toque perto de um astro ou escolha-o na lista para voar até lá.";
 "settings.title" = "Ajustes";
-"settings.ufo" = "Modo OVNI";
 "settings.version" = "Versão";
-"sleep.duration" = "%@ minutos";
 "sleep.minutes" = "%@ min";
 "sleep.mode" = "Sono";
 "sleep.off" = "Desligado";
 "sleep.remaining" = "Para em %@";
-"sleep.started" = "O modo de sono começou. Em %@ a música para e a tela apaga.";
+"sleep.started" = "O modo de sono começou. Em 30 minutos a música para e a tela apaga.";
 "sleep.title" = "Timer de sono";
 "speed.dayPerSec" = "1 dia/s";
 "speed.decadePerSec" = "10 anos/s";

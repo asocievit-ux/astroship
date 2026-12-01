@@ -12,7 +12,6 @@
 | Dwarf planets, Vesta, comets | JPL Small-Body Database osculating elements | Public (NASA/JPL) |
 | Sun's galactic motion | Θ0 = 230 km/s; (U,V,W) = (11.1, 12.24, 7.25) km/s, Schönrich, Binney & Dehnen 2010; R0 = 8.2 kpc | Published values |
 | Galaxy top view, sun glow, star sprite, app icon | Generated procedurally by `tools/build_assets.py` / icon script | Own work |
-| UFO-mode saucers | Generated procedurally in-app | Own work (classic flying-saucer meshes; no third-party imagery). |
 
 ## Background music
 Played as an endless playlist in shuffled order (reshuffled every cycle, no back-to-back repeats). Re-encoded to AAC 128 kbps, 44.1 kHz stereo; files `Resources/Audio/bgm1–6.m4a` and `bgm8–12.m4a` (track 9 resampled from 48 kHz; bgm7 was withdrawn). Every audio file in `Resources/Audio` is picked up automatically — add one with `tools/add_bgm.sh` and list it here.

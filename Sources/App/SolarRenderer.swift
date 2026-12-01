@@ -34,7 +34,6 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
     private var trailHeads: [BodyID: SCNNode] = [:]
     private var orbitBuiltRel: [BodyID: V3] = [:]
     private var orbitHeads: [BodyID: SCNNode] = [:]
-    private var orbitFineNodes: [BodyID: SCNNode] = [:]
     private var headColor: [BodyID: SIMD3<Float>] = [:]
     private var orbitBuiltAt: [BodyID: Double] = [:]
     private let sunTrailNode = SCNNode()
@@ -44,15 +43,11 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
     private var beltBuiltJD = -1.0
     private var cometTails: [BodyID: SCNNode] = [:]
     private var sunGlow = SCNNode()
-    private var smoothZNear: Double = 0.01
-    private var smoothGlow: Double = 1
-    private var lastRenderTime: CFTimeInterval = 0
     private var lastMode: FrameMode?
     weak var view: SCNView?
     /// Called on the main queue ~4x per second with the latest ephemeris (for the info panel).
     var onSnapshot: (@MainActor (EphemerisState) -> Void)?
     private var lastSnapshot: CFTimeInterval = 0
-    private let ufos = UFOField()
 
     init(state: ViewerState) {
         self.state = state
@@ -94,8 +89,6 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         }
         skyRoot.simdOrientation = Mat3.identity.sceneQuaternion   // ecliptic axes
         scene.rootNode.addChildNode(skyRoot)
-        ufos.root.renderingOrder = 18
-        scene.rootNode.addChildNode(ufos.root)
 
         let ambient = SCNNode()
         ambient.light = SCNLight()
@@ -110,6 +103,7 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         scene.rootNode.addChildNode(sunLight)
 
         for body in Catalog.all { addBody(body) }
+
         let glow = SCNPlane(width: 1, height: 1)
         let gm = SCNMaterial()
         gm.lightingModel = .constant
@@ -154,8 +148,6 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             }
         }
         m.diffuse.mipFilter = .linear
-        m.diffuse.minificationFilter = .linear
-        m.diffuse.magnificationFilter = .linear
         m.diffuse.maxAnisotropy = 8
         mesh.geometry?.firstMaterial = m
         orient.addChildNode(mesh)
@@ -294,40 +286,36 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         }
     }
 
-    /// Rebuild every visible orbit as a camera-facing, soft-edged ribbon whose tessellation
-    /// is driven by the camera (not the body's longitude). Sun-centred paths stay smooth
-    /// at every zoom, including close-ups of the curve far from the planet.
-    private func rebuildOrbits(jd: Double, cameraKm: V3, show: Bool) {
-        guard show else { return }
-        let viewH = Float(max(state.viewSize.height, 844))
-        let fov = Float(ScenicFraming.fovY)
-        // ~0.4 px of chord error; 2.6 px of soft half-width (MSAA + edge fade).
-        let maxAngle = max(0.4 * ScenicFraming.fovY / max(Double(state.viewSize.height), 844), 1.2e-4)
+    /// How often to regenerate an orbit from the current ephemeris. Fast time and the Moon
+    /// refresh every frame (or almost); other moons are nearly fixed circles.
+    private func orbitRefreshDays(_ b: Body) -> Double {
+        if abs(state.clock.rate) >= 86_400 { return 0 }
+        if b.id == .moon { return 0.02 }
+        if b.kind == .moon { return 30 }
+        if b.kind == .comet { return 0.5 }
+        return 0.05
+    }
+
+    private func orbitSegmentCount(_ b: Body) -> Int {
+        switch b.kind {
+        case .comet: return 1080
+        case .moon: return b.id == .moon ? 720 : 480
+        default: return 720
+        }
+    }
+
+    private func rebuildOrbits(jd: Double) {
         for body in Catalog.all where body.kind != .star {
-            let node = lineNode(&orbitNodes, body.id, order: 5)
-            let fine = lineNode(&orbitFineNodes, body.id, order: 6)
-            fine.isHidden = true  // superseded by the adaptive ribbon
-            if node.isHidden { continue }
-            let parentKm: V3
-            if let p = body.parent {
-                parentKm = Ephemeris.position(p, jd: jd)
-            } else {
-                parentKm = .zero
-            }
-            let camParent = cameraKm - parentKm
-            let isPlanet = body.parent == nil || body.parent == .sun
-            let maxN = isPlanet ? 4096 : 2048
-            let minN = isPlanet ? 256 : 160
-            let pts = Ephemeris.adaptiveOrbit(body.id, jd: jd, cameraParentKm: camParent,
-                                              maxAngle: maxAngle, minCount: minN, maxCount: maxN)
-            guard pts.count >= 4 else { continue }
-            orbitBuiltRel[body.id] = pts.first
+            if let t = orbitBuiltAt[body.id], abs(jd - t) < orbitRefreshDays(body) { continue }
             orbitBuiltAt[body.id] = jd
+            let pts = Ephemeris.orbitPolyline(body.id, jd: jd, count: orbitSegmentCount(body))
+            guard let first = pts.first else { continue }
+            orbitBuiltRel[body.id] = first
             let f = pts.map { $0.sceneUnits }
-            let c = SIMD3<Float>(Float(body.color.0), Float(body.color.1), Float(body.color.2)) * (body.kind == .moon ? 0.40 : 0.55)
-            let camLocal = (camParent).sceneUnits
-            node.geometry = Geo.softRibbon(f, color: c, cam: camLocal,
-                                           pixelWidth: 2.6, fovY: fov, viewHeight: viewH)
+            let c = SIMD3<Float>(Float(body.color.0), Float(body.color.1), Float(body.color.2)) * (body.kind == .moon ? 0.35 : 0.45)
+            let g = Geo.lineStrip(f, colors: Array(repeating: c, count: f.count), closed: true)
+            let node = lineNode(&orbitNodes, body.id, order: 5)
+            node.geometry = g
         }
     }
 
@@ -498,8 +486,7 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         sunLight.simdPosition = sunRel
 
         // Camera: tour / launch / sleep / picker approach may supply an explicit ecliptic pose;
-        // otherwise orbit the focus. Tour is evaluated from this same `st` (after the bodies
-        // were placed) so a tiny, fast moon is followed rigidly with no float jitter.
+        // otherwise orbit the focus.
         let camPos: SIMD3<Float>
         let zNear: Double
         let locked: CameraPose? = {
@@ -512,7 +499,6 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             }
             // Continue the arrival pose, locked to the moving body — do not snap to the orbit camera.
             if let pose = state.followPose() { return pose }
-            if let pose = state.tourPose(state: st, now: now) { return pose }
             if let p = state.customPose { return p }
             if state.sleepFraming {
                 let p = SleepFraming.pose(sun: st[.sun], saturn: st[.saturn])
@@ -545,65 +531,56 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             let surface = max(dUnits - focusBody.radiusKm / Self.unitKm, focusBody.radiusKm / Self.unitKm * 0.05)
             zNear = max(surface * 0.05, 1e-5)
         }
-        // Smooth z-near / glow so a tour departure or arrival cannot flash the exposure
-        // or pop a texture/LOD clip. z-far is always large enough that true-size UFOs
-        // in the solar system are not clipped when the camera is far away.
-        let dt = lastRenderTime > 0 ? min(max(now - lastRenderTime, 0), 0.08) : 1.0 / 60
-        lastRenderTime = now
-        if smoothZNear <= 0 { smoothZNear = zNear }
-        let a = 1 - exp(-dt / 0.12)
-        // Never clip the look-at point; ease toward the target.
-        let safeNear = min(zNear, max(zNear, 1e-5))
-        smoothZNear = smoothZNear * (1 - a) + safeNear * a
-        smoothZNear = min(smoothZNear, zNear * 1.25)
-        let zN = max(smoothZNear, 1e-5)
-        // Always keep every body and the starfield inside the far plane. A sky
-        // scaled to zNear*1e8 sat *beyond* zFar whenever zNear ≳ 1 (typical
-        // mid/far zooms), which made stars — and sometimes distant planets — vanish.
-        var maxBody: Double = 0
-        for body in Catalog.all {
-            let d = Double(simd_length(containers[body.id.rawValue].simdPosition - camPos))
-            if d > maxBody { maxBody = d }
-        }
-        let maxZoomUnits = ViewerState.maxDistanceKm / Self.unitKm
-        let zF = max(zN * 2e4, maxBody * 2.5, maxZoomUnits * 1.25, 1e7)
-        cameraNode.camera?.zNear = zN
-        cameraNode.camera?.zFar = zF
+        cameraNode.camera?.zNear = zNear
+        cameraNode.camera?.zFar = zNear * 1e10
         skyRoot.simdPosition = camPos
-        skyRoot.simdScale = SIMD3<Float>(repeating: Float(zF * 0.92))
+        skyRoot.simdScale = SIMD3<Float>(repeating: Float(zNear * 1e8))
 
         // Sun glow: at least a few percent of the screen so the Sun is findable from far away.
         let sunDist = Double(simd_length(sunRel - camPos))
         let glowSize = max(BodyID.sun.radiusUnits * 9, sunDist * 0.07)
-        if smoothGlow <= 0 { smoothGlow = glowSize }
-        smoothGlow = smoothGlow * (1 - a) + glowSize * a
-        sunGlow.simdScale = SIMD3<Float>(repeating: Float(smoothGlow))
+        sunGlow.simdScale = SIMD3<Float>(repeating: Float(glowSize))
 
         // Orbits / trails / belt
         if mode != lastMode { lastMode = mode; trailCache.removeAll() }
-        let camEcl = focusKm + V3(Double(camPos.x), -Double(camPos.z), Double(camPos.y)) * Self.unitKm
-        rebuildOrbits(jd: jd, cameraKm: camEcl, show: options.orbits && mode == .heliocentric)
+        rebuildOrbits(jd: jd)
         let showOrbits = options.orbits && mode == .heliocentric
         for (id, node) in orbitNodes {
             let body = Catalog.body(id)
             node.isHidden = !(showOrbits && visible(body, options))
             if node.isHidden {
                 orbitHeads[id]?.isHidden = true
-                orbitFineNodes[id]?.isHidden = true
                 continue
             }
             let parentRel = body.parent.map { containers[$0.rawValue].simdPosition } ?? sunRel
             node.simdPosition = parentRel
-            orbitFineNodes[id]?.simdPosition = parentRel
             if body.kind == .moon, body.parent != nil {
                 // only near the parent, so moon orbits do not clutter the overview
                 let a = length(Ephemeris.relativeToParent(id, jd: jd)) / Self.unitKm
                 node.isHidden = Double(simd_length(parentRel - camPos)) > a * 60
-                if node.isHidden { orbitFineNodes[id]?.isHidden = true }
             }
             // Live head: join the path (built at orbitBuiltAt) to the body's exact
             // parent-relative position this frame, so the planet cannot sit off the line.
-            orbitHead(id).isHidden = true
+            let head = orbitHead(id)
+            head.isHidden = node.isHidden
+            if !node.isHidden, let built = orbitBuiltRel[id] {
+                let now = Ephemeris.relativeToParent(id, jd: jd)
+                let a = built.sceneUnits, b = now.sceneUnits
+                let d = b - a
+                let len = simd_length(d)
+                if len > 1e-6 {
+                    head.simdPosition = parentRel + a
+                    head.simdOrientation = simd_quatf(from: SIMD3<Float>(1, 0, 0), to: d / len)
+                    head.simdScale = SIMD3<Float>(repeating: len)
+                    if head.geometry == nil {
+                        head.geometry = Geo.lineStrip([.zero, SIMD3<Float>(1, 0, 0)],
+                                                      colors: [SIMD3<Float>(1, 1, 1), SIMD3<Float>(1, 1, 1)], closed: false)
+                        if let m = node.geometry?.firstMaterial { head.geometry?.firstMaterial = m }
+                    }
+                } else {
+                    head.isHidden = true
+                }
+            }
         }
         updateTrails(jd: jd, sunRel: sunRel, options: options, show: options.trails && mode == .galactic)
         if mode == .galactic {
@@ -644,9 +621,6 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         let items = LabelLayout.compute(renderer: self, state: st, cameraPos: camPos, options: options, focus: state.focus)
         state.labels = items
         state.markers = items.map { ScreenMarker(id: $0.id, point: $0.point, radius: $0.radius) }
-
-        ufos.update(enabled: state.ufoMode, now: now, focusKm: focusKm, cameraKm: camEcl,
-                    st: st, focus: state.focus)
 
         if now - lastSnapshot > 0.25 {
             lastSnapshot = now

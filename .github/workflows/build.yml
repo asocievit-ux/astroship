@@ -28,10 +28,6 @@ on:
         description: "Extra iPhone name regexes, comma separated (same shots, tagged by index)"
         required: false
         default: ""
-      extra_shots:
-        description: "Shots for extra_iphones (empty = same as shots)"
-        required: false
-        default: ""
       vision_shots:
         description: "Apple Vision Pro shots (empty = skip visionOS)"
         required: false
@@ -117,9 +113,7 @@ jobs:
             for RE in "${EXTRA[@]}"; do
               U=$(pick "$RE"); [ -n "$U" ] || { echo "no sim for $RE"; continue; }
               TAG=$(echo "$RE" | tr -cd 'A-Za-z0-9')
-              EXTRA_LIST="${{ inputs.extra_shots }}"
-              [ -n "$EXTRA_LIST" ] || EXTRA_LIST="${{ inputs.shots }}"
-              shoot "$U" "$TAG" "$EXTRA_LIST"
+              shoot "$U" "$TAG" "${{ inputs.shots }}"
             done
           fi
           xcrun simctl list devices available | grep -E "iPhone|iPad" | head -40

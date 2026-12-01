@@ -114,14 +114,12 @@
 "settings.music" = "Musik";
 "settings.scaleNote" = "Größen und Entfernungen sind maßstabsgetreu, daher sind Planeten winzig im Vergleich zum Raum dazwischen. Tippe in die Nähe eines Himmelskörpers oder wähle ihn in der Liste, um hinzufliegen.";
 "settings.title" = "Einstellungen";
-"settings.ufo" = "UFO-Modus";
 "settings.version" = "Version";
-"sleep.duration" = "%@ Minuten";
 "sleep.minutes" = "%@ Min.";
 "sleep.mode" = "Schlaf";
 "sleep.off" = "Aus";
 "sleep.remaining" = "Stopp in %@";
-"sleep.started" = "Schlafmodus gestartet. In %@ stoppt die Musik und der Bildschirm schaltet sich aus.";
+"sleep.started" = "Schlafmodus gestartet. In 30 Minuten stoppt die Musik und der Bildschirm schaltet sich aus.";
 "sleep.title" = "Schlaftimer";
 "speed.dayPerSec" = "1 Tag/s";
 "speed.decadePerSec" = "10 Jahre/s";

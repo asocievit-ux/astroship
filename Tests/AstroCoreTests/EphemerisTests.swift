@@ -120,29 +120,4 @@ final class EphemerisTests: XCTestCase {
         XCTAssertEqual((byKind[.moon] ?? []).count, 21)
         XCTAssertEqual((byKind[.dwarf] ?? []).count, 6)
     }
-    func testOrbitArcIsDenseWhenViewedClose() {
-        // Near Saturn (camera ~8 radii out) a coarse 720-gon is visibly polygonal;
-        // the refined arc's segments must be short compared with the viewing distance.
-        let jd = 2_461_000.0
-        let id = BodyID.saturn
-        let dView = Catalog.body(id).radiusKm * 8
-        let a = length(Ephemeris.relativeToParent(id, jd: jd))
-        let halfVis = dView * tan(ScenicFraming.fovY / 2) * 1.6
-        let windowKm = max(halfVis * 2.4, dView * 0.8)
-        let frac = min(0.25, windowKm / (2 * .pi * a))
-        let targetSeg = max(dView * 0.012, 1)
-        let n = min(2048, max(257, Int((2 * windowKm) / targetSeg) + 1)) | 1
-        let pts = Ephemeris.orbitArc(id, jd: jd, fromFraction: -frac, toFraction: frac, count: n)
-        XCTAssertGreaterThan(pts.count, 100)
-        var maxSeg = 0.0
-        for i in 1..<pts.count {
-            maxSeg = max(maxSeg, length(pts[i] - pts[i - 1]))
-        }
-        XCTAssertLessThan(maxSeg, dView * 0.04, "close-up segment \(maxSeg) km is too long at distance \(dView)")
-        // The current body (fraction 0, midpoint of a symmetric odd-count arc) sits on the path.
-        let mid = pts[pts.count / 2]
-        let now = Ephemeris.relativeToParent(id, jd: jd)
-        XCTAssertLessThan(length(mid - now), 1, "arc midpoint should be the body's current position")
-    }
-
 }

@@ -69,16 +69,7 @@ final class ViewerState: @unchecked Sendable {
     private var _followDir = V3(1, 0, 0)
     private var _followDistance = 0.0
     private var _followUp = V3(0, 0, 1)
-    /// Tour camera evaluated each render frame from the same ephemeris as the bodies.
-    private var _tourKind: TourStopKind?
-    private var _tourStopStart: CFTimeInterval = 0
-    private var _tourFlyFrom: CameraPose?
-    private var _tourFlyStart: CFTimeInterval = 0
-    private var _tourFlyDuration: Double = 0
-    private var _tourFlyHold: Double?
-    private var _lastTourPose: CameraPose?
     private var _mode: FrameMode = .heliocentric
-    private var _ufoMode = false
     private var _options = DisplayOptions()
     private var _markers: [ScreenMarker] = []
     private var _labels: [LabelItem] = []
@@ -96,77 +87,7 @@ final class ViewerState: @unchecked Sendable {
     /// Sleep mode: renderer places the camera near Saturn looking inward, every frame.
     var sleepFraming: Bool { get { locked { _sleepFraming } } set { locked { _sleepFraming = newValue } } }
     /// Tour (and similar): an explicit ecliptic camera pose, updated by the director.
-    /// Prefer `tourPose(state:now:)` during a tour so the camera is body-relative.
     var customPose: CameraPose? { get { locked { _customPose } } set { locked { _customPose = newValue } } }
-    var lastTourPose: CameraPose? { locked { _lastTourPose } }
-    var hasTourCamera: Bool { locked { _tourKind != nil } }
-    var tourFlying: Bool { locked { _tourKind != nil && _tourFlyFrom != nil } }
-
-    func beginTourSettled(_ kind: TourStopKind, at now: CFTimeInterval) {
-        locked {
-            _tourKind = kind
-            _tourStopStart = now
-            _tourFlyFrom = nil
-            _tourFlyHold = nil
-            _focus = kind.focus
-            _customPose = nil
-            _scenicShot = nil
-            _scenicCenterOnBody = false
-            _approachFly = nil
-            _followId = nil
-            _fly = nil
-            _sleepFraming = false
-        }
-    }
-
-    func beginTourFly(from: CameraPose, to kind: TourStopKind, start: CFTimeInterval,
-                      duration: Double, hold: Double? = nil) {
-        locked {
-            _tourKind = kind
-            _tourFlyFrom = from
-            _tourFlyStart = start
-            _tourFlyDuration = max(duration, 1e-6)
-            _tourFlyHold = hold
-            _focus = kind.focus
-            _customPose = nil
-            _scenicShot = nil
-            _scenicCenterOnBody = false
-            _approachFly = nil
-            _followId = nil
-            _fly = nil
-            _sleepFraming = false
-        }
-    }
-
-    func clearTourCamera() {
-        locked {
-            _tourKind = nil
-            _tourFlyFrom = nil
-            _tourFlyHold = nil
-            _lastTourPose = nil
-        }
-    }
-
-    /// Body-relative tour camera for this frame's ephemeris (`st` must be the same
-    /// state used to place the bodies). Flights re-anchor the destination to the
-    /// live body; settled motion is computed here so the camera follows a tiny or
-    /// fast moon without jitter.
-    func tourPose(state st: EphemerisState, now: CFTimeInterval) -> CameraPose? {
-        locked { tourPoseLocked(state: st, now: now) }
-    }
-
-    fileprivate func tourPoseLocked(state st: EphemerisState, now: CFTimeInterval) -> CameraPose? {
-        guard let kind = _tourKind else { return nil }
-        let pose: CameraPose
-        if let from = _tourFlyFrom {
-            let u = _tourFlyHold ?? min(1, (now - _tourFlyStart) / _tourFlyDuration)
-            pose = TourCamera.flyPose(from: from, to: kind, state: st, t: u, duration: _tourFlyDuration)
-        } else {
-            pose = TourCamera.settledPose(kind, state: st, elapsed: max(0, now - _tourStopStart))
-        }
-        _lastTourPose = pose
-        return pose
-    }
     /// Launch composition: the renderer recomputes the pose each frame from the ephemeris.
     var scenicShot: ScenicShot? { get { locked { _scenicShot } } set { locked { _scenicShot = newValue } } }
     /// 0...1 progress through a scenic shot's slow drift (used with scenicShot).
@@ -176,7 +97,6 @@ final class ViewerState: @unchecked Sendable {
     var fly: FlyTransition? { get { locked { _fly } } set { locked { _fly = newValue } } }
     var approachFly: ApproachFly? { get { locked { _approachFly } } set { locked { _approachFly = newValue } } }
     var mode: FrameMode { get { locked { _mode } } set { locked { _mode = newValue } } }
-    var ufoMode: Bool { get { locked { _ufoMode } } set { locked { _ufoMode = newValue } } }
     var options: DisplayOptions { get { locked { _options } } set { locked { _options = newValue } } }
     var markers: [ScreenMarker] { get { locked { _markers } } set { locked { _markers = newValue } } }
     var labels: [LabelItem] { get { locked { _labels } } set { locked { _labels = newValue } } }
@@ -234,7 +154,7 @@ final class ViewerState: @unchecked Sendable {
                 return
             }
             let d1 = Self.arrivalDistance(id, viewSize: _viewSize)
-            // Arrival: planets from the sunlit side (~30° phase); moons keep the
+            // Arrival: planets are half-lit (~90° phase, lit on the right); moons keep the
             // parent in the background. The flight is a straight line to that pose.
             func arrival(at jd: Double) -> CameraPose {
                 let st1 = Ephemeris.state(jd: jd)
@@ -264,8 +184,6 @@ final class ViewerState: @unchecked Sendable {
         }
     }
 
-
-
     /// Interpolated pose of a picker approach, or nil if none is in flight.
     /// The destination is re-anchored to the live body each frame so the globe stays locked
     /// and there is no jitter or jump when the flight ends.
@@ -274,8 +192,7 @@ final class ViewerState: @unchecked Sendable {
             guard let fly = _approachFly else { return nil }
             let u = fly.hold ?? min(1, (now - fly.start) / max(fly.duration, 1e-6))
             let body = Ephemeris.position(fly.toId, jd: clock.jd)
-            let to = fly.endPose(body: body)
-            return TourFlight.approach(from: fly.from, to: to, t: u)
+            return TourFlight.approach(from: fly.from, to: fly.endPose(body: body), t: u)
         }
     }
 
@@ -286,13 +203,11 @@ final class ViewerState: @unchecked Sendable {
             let id = _approachFly?.toId ?? _focus
             let body = st[id]
             var dir = pose.position - body
-            if length(dir) < 1e-9, let fly = _approachFly { dir = fly.arrivalDir * fly.arrivalDistance }
-            if length(dir) < 1e-9 { dir = V3(1, 0, 0) }
+            if length(dir) < 1, let fly = _approachFly { dir = fly.arrivalDir * fly.arrivalDistance }
+            if length(dir) < 1 { dir = V3(1, 0, 0) }
             _followId = id
-            var fdir = pose.position - body
-            if length(fdir) < 1e-9 { fdir = dir }
-            _followDir = normalize(fdir)
-            _followDistance = max(length(fdir), 1e-6)
+            _followDir = normalize(dir)
+            _followDistance = length(dir)
             _followUp = length(pose.up) > 1e-8 ? pose.up : (_approachFly?.arrivalUp ?? V3(0, 0, 1))
             seedOrbitLocked(from: pose, focus: id, state: st)
             _approachFly = nil
@@ -313,9 +228,7 @@ final class ViewerState: @unchecked Sendable {
     }
 
     func clearFollowLock() {
-        locked {
-            _followId = nil
-        }
+        locked { _followId = nil }
     }
 
     func takePendingArrival() -> BodyID? {
@@ -333,8 +246,7 @@ final class ViewerState: @unchecked Sendable {
             let u = fly.hold ?? min(1, (now - fly.start) / max(fly.duration, 1e-6))
             let id = fly.toId
             let body = Ephemeris.position(id, jd: clock.jd)
-            let to = fly.endPose(body: body)
-            let pose = TourFlight.approach(from: fly.from, to: to, t: u)
+            let pose = TourFlight.approach(from: fly.from, to: fly.endPose(body: body), t: u)
             _approachFly = nil
             return (pose, id)
         }
@@ -342,13 +254,10 @@ final class ViewerState: @unchecked Sendable {
 
     private func currentPoseLocked(state st: EphemerisState) -> CameraPose {
         if let fly = _approachFly {
-            let now = CACurrentMediaTime()
-            let u = fly.hold ?? min(1, (now - fly.start) / max(fly.duration, 1e-6))
+            let u = fly.hold ?? min(1, (CACurrentMediaTime() - fly.start) / max(fly.duration, 1e-6))
             let body = Ephemeris.position(fly.toId, jd: clock.jd)
-            let to = fly.endPose(body: body)
-            return TourFlight.approach(from: fly.from, to: to, t: u)
+            return TourFlight.approach(from: fly.from, to: fly.endPose(body: body), t: u)
         }
-        if let p = tourPoseLocked(state: st, now: CACurrentMediaTime()) { return p }
         if let p = _customPose { return p }
         if let shot = _scenicShot {
             return _scenicCenterOnBody
@@ -369,8 +278,7 @@ final class ViewerState: @unchecked Sendable {
         let rel = Frames.eclToScene * (pose.position - st[focus])
         let d = length(rel)
         _focus = focus
-        let floor = Self.minDistance(focus)
-        _distanceKm = max(d, floor)
+        _distanceKm = max(d, Self.minDistance(focus))
         if d > 1e-6 {
             _pitch = asin(max(-1, min(1, rel.y / d)))
             _yaw = atan2(rel.x, rel.z)

@@ -84,6 +84,8 @@ struct BodyPicker: View {
     }
 }
 
+/// Round body image: a pre-rendered thumbnail when one exists, the Moon's texture tinted for other
+/// rocky moons, or a softly lit disc in the body's colour.
 struct BodyThumb: View {
     let id: BodyID
 

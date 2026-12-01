@@ -114,14 +114,12 @@
 "settings.music" = "Music";
 "settings.scaleNote" = "Sizes and distances are true to scale, so planets are tiny next to the space between them. Tap near a body, or pick one from the list, to fly there.";
 "settings.title" = "Settings";
-"settings.ufo" = "UFO mode";
 "settings.version" = "Version";
-"sleep.duration" = "%@ minutes";
 "sleep.minutes" = "%@ min";
 "sleep.mode" = "Sleep";
 "sleep.off" = "Off";
 "sleep.remaining" = "Stops in %@";
-"sleep.started" = "Sleep mode started. In %@ the music will stop and the screen will go to sleep.";
+"sleep.started" = "Sleep mode started. In 30 minutes the music will stop and the screen will go to sleep.";
 "sleep.title" = "Sleep timer";
 "speed.dayPerSec" = "1 day/s";
 "speed.decadePerSec" = "10 years/s";

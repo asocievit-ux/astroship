@@ -1,6 +1,5 @@
 import simd
 import Foundation
-import QuartzCore
 import SwiftUI
 import AstroCore
 
@@ -90,15 +89,6 @@ final class AppModel: ObservableObject {
     @Published var showMusic = false   // Settings > Music pushed (screenshot mode)
     @Published var showOrbitMenu = false
     @Published var orbitDisplay: OrbitDisplay = .solar
-    /// Settings > UFO mode. Default off; when on, small classic saucers drift around the viewed planet.
-    @Published var ufoMode = false {
-        didSet {
-            viewer.ufoMode = ufoMode
-            UserDefaults.standard.set(ufoMode, forKey: "ufoMode")
-            if !ufoMode {
-            }
-        }
-    }
     @Published var showInfo = true
     /// Viewing mode: every bar and card hidden, only the scene. Any tap brings the controls back.
     @Published var viewing = false
@@ -120,12 +110,8 @@ final class AppModel: ObservableObject {
     init() {
         if let m = FrameMode(rawValue: UserDefaults.standard.integer(forKey: "frameMode")) { mode = m }
         loadOptions()
-        if UserDefaults.standard.object(forKey: "ufoMode") != nil {
-            ufoMode = UserDefaults.standard.bool(forKey: "ufoMode")
-        }
         viewer.mode = mode
         viewer.options = options
-        viewer.ufoMode = ufoMode
         dateText = Fmt.twoLineDate(AstroTime.date(julian: viewer.clock.jd))
         // The date pill normally follows the renderer's snapshots; if none arrive (rendering paused,
         // a slow first frame), keep it ticking from the clock so it is never blank.
@@ -230,7 +216,6 @@ final class AppModel: ObservableObject {
         viewer.fly = nil
         viewer.approachFly = nil
         viewer.clearFollowLock()
-        viewer.clearTourCamera()
     }
 
     /// Sleep timer: stop / restart SceneKit rendering (the simulated clock keeps its own time).
@@ -241,7 +226,7 @@ final class AppModel: ObservableObject {
         if on { v.preferredFramesPerSecond = 60 }
     }
 
-    /// Tap on the 3D view: the nearest body. Returns false if nothing is near.
+    /// Tap on the 3D view: nearest body within a generous hit area. Returns false if nothing is near.
     @discardableResult
     func handleTap(at p: CGPoint) -> Bool {
         guard let id = TapPicker.pick(at: p, markers: viewer.markers, focus: viewer.focus) else { return false }
@@ -267,13 +252,12 @@ final class AppModel: ObservableObject {
         tour.start(course: course)   // nil → a freshly shuffled course, random first shot
         // Belt-and-suspenders: if start() returned early (weak model during init),
         // still lock the first cinematic shot so the opening is not the orbit camera.
-        if let first = tour.course.first, !viewer.hasTourCamera {
-            if case .scenic(let shot) = first, viewer.scenicShot == nil, viewer.customPose == nil {
-                viewer.scenicShot = shot
-                viewer.scenicCenterOnBody = true
-                viewer.focus = ScenicFraming.focus(of: shot)
-                focus = viewer.focus
-            }
+        if let first = tour.course.first, case .scenic(let shot) = first,
+           viewer.scenicShot == nil, viewer.customPose == nil {
+            viewer.scenicShot = shot
+            viewer.scenicCenterOnBody = true
+            viewer.focus = ScenicFraming.focus(of: shot)
+            focus = viewer.focus
         }
         options.orbits = false
         options.trails = false
@@ -285,8 +269,7 @@ final class AppModel: ObservableObject {
     /// Time is already 1× LIVE during the tour; an early exit leaves it that way.
     func endTour(finished: Bool = false, restoreControls: Bool = true) {
         guard touring else { return }
-        if let pose = viewer.lastTourPose ?? viewer.tourPose(state: Ephemeris.state(jd: viewer.clock.jd),
-                                                             now: CACurrentMediaTime()) ?? viewer.customPose {
+        if let pose = viewer.customPose {
             seedOrbit(from: pose, focus: viewer.focus)
         } else if let shot = viewer.scenicShot {
             let st = Ephemeris.state(jd: viewer.clock.jd)
@@ -330,10 +313,10 @@ final class AppModel: ObservableObject {
 
     // MARK: Sleep mode
 
-    /// Top-bar moon.zzz (or a screenshot): settle on the Saturn-looking-inward view, run time at 1×
+    /// Settings > Sleep: close Settings, settle on the Saturn-looking-inward view, run time at 1×
     /// (now / LIVE), start "Revelation of the Misty Planet" then continue the playlist, start a
-    /// sleep timer of the duration chosen in Settings (music fades, the device may auto-lock; the
-    /// app does not call exit()), and show a short on-screen note.
+    /// 30-minute sleep timer (music fades, the device may auto-lock; the app does not call exit()),
+    /// and show a short on-screen note.
     func startSleepMode(showMessage: Bool = true, holdMessage: Bool = false) {
         endTour(restoreControls: false)
         clearLockedCamera()
@@ -360,7 +343,7 @@ final class AppModel: ObservableObject {
         } else {
             music.setEnabled(true)
         }
-        SleepTimer.shared.start()
+        SleepTimer.shared.start(minutes: 30)
         presentSleepMessage(show: showMessage, hold: holdMessage)
     }
 
@@ -404,8 +387,7 @@ final class AppModel: ObservableObject {
         let d = length(rel)
         viewer.focus = focus
         self.focus = focus
-        let floor = ViewerState.minDistance(focus)
-        viewer.distanceKm = max(d, floor)
+        viewer.distanceKm = max(d, ViewerState.minDistance(focus))
         if d > 1e-6 {
             viewer.pitch = asin(max(-1, min(1, rel.y / d)))
             viewer.yaw = atan2(rel.x, rel.z)
@@ -484,14 +466,8 @@ final class AppModel: ObservableObject {
     /// `dismissInfoAfter` also hides the info card that many seconds after arrival (picker flights).
     func showArrivalName(for id: BodyID, hold: Bool = false, visibleFor: Double? = nil,
                          dismissInfoAfter: Double? = nil) {
-        showArrivalName(text: id.localizedName, hold: hold, visibleFor: visibleFor,
-                        dismissInfoAfter: dismissInfoAfter)
-    }
-
-    func showArrivalName(text: String, hold: Bool = false, visibleFor: Double? = nil,
-                         dismissInfoAfter: Double? = nil) {
         arrivalNameTask?.cancel()
-        arrivalName = text
+        arrivalName = id.localizedName
         withAnimation(.easeIn(duration: 0.7)) { arrivalNameVisible = true }
         guard !hold else { return }
         let wait = dismissInfoAfter ?? visibleFor ?? 3.2
@@ -569,6 +545,7 @@ final class AppModel: ObservableObject {
         if focus != id { focus = id }
         if let arrived = viewer.takePendingArrival() {
             // Info card was opened at select-time; it and the name fade 2 s after arrival.
+            // Tapping the body again sets showInfo = true and cancels this task.
             showArrivalName(for: arrived, dismissInfoAfter: 2)
         }
     }
@@ -663,28 +640,6 @@ final class AppModel: ObservableObject {
             setOrbitDisplay(.none)
             showOrbitMenu = true
             return
-        case "orbitclose":
-            // Close-up of a Sun-centred (Earth) orbit curve, looking along the path
-            // far from the planet itself — this is where chords used to look polygonal.
-            viewing = true
-            showInfo = false
-            setOrbitDisplay(.solar)
-            mode = .heliocentric
-            viewer.mode = .heliocentric
-            let jd = viewer.clock.jd
-            let period = Catalog.periodDays(.earth, jd: jd) ?? 365.25
-            let p = Ephemeris.relativeToParent(.earth, jd: jd + period * 0.18)
-            let p2 = Ephemeris.relativeToParent(.earth, jd: jd + period * 0.18 + 0.01)
-            var tangent = p2 - p
-            if length(tangent) < 1 { tangent = V3(0, 1, 0) }
-            tangent = normalize(tangent)
-            let outward = normalize(p)
-            let cam = p + outward * 18_000 - tangent * 55_000
-            let look = p
-            let pose = CameraPose(position: cam, lookAt: look, up: V3(0, 0, 1))
-            seedOrbit(from: pose, focus: .sun)
-            setRate(1)
-            return
         case "tourname":
             // Settled tour stop, UI hidden, arrival name held in the top leading corner.
             startTour(course: [.scenic(.jupiter)])
@@ -696,12 +651,6 @@ final class AppModel: ObservableObject {
             startTour(course: [.stop(.body(.io))])
             viewing = true
             showArrivalName(for: .io, hold: true)
-            return
-        case "tourphobos":
-            // Tour stop of Phobos, Mars in the background, name held, chrome hidden.
-            startTour(course: [.stop(.body(.phobos))])
-            viewing = true
-            showArrivalName(for: .phobos, hold: true)
             return
         case "pickmoon":
             // Picker arrival at Io, Jupiter visible behind, name held, bars on.
@@ -782,55 +731,8 @@ final class AppModel: ObservableObject {
         case "settings":
             applyOpeningView()
             viewing = false
-            SleepTimer.shared.durationMinutes = 30
-            ufoMode = false
-            // Present after the first layout pass — setting the sheet flag during
-            // init/seed can leave a black iPhone frame with no sheet.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-                self?.showSettings = true
-            }
-            return
-        case "ufo":
-            // Cute saucers slowly observing Earth, chrome hidden.
-            viewing = true
-            showInfo = false
-            ufoMode = true
-            setOrbitDisplay(.none)
-            mode = .heliocentric
-            viewer.mode = .heliocentric
-            let st = Ephemeris.state(jd: viewer.clock.jd)
-            let d = Catalog.body(.earth).radiusKm * 9
-            let pose = ScenicFraming.sunlitStopPose(focus: st[.earth], sun: st[.sun], distanceKm: d)
-            seedOrbit(from: pose, focus: .earth)
-            setRate(1)
-            return
-        case "far":
-            // Zoomed far out in heliocentric view: stars and planets must still be visible
-            // (no premature z-far clipping of the starfield or bodies).
-            viewing = true
-            showInfo = false
-            ufoMode = false
-            setOrbitDisplay(.solar)
-            mode = .heliocentric
-            viewer.mode = .heliocentric
-            viewer.focus = .sun; focus = .sun
-            viewer.distanceKm = 2.0e10   // ~134 AU
-            viewer.yaw = 0.45
-            viewer.pitch = 0.55
-            setRate(1)
-            return
-        case "orbitmid":
-            // Mid-distance Sun-centred orbit lines (inner solar system).
-            viewing = true
-            showInfo = false
-            setOrbitDisplay(.solar)
-            mode = .heliocentric
-            viewer.mode = .heliocentric
-            viewer.focus = .sun; focus = .sun
-            viewer.distanceKm = 1.25e9
-            viewer.yaw = 0.45
-            viewer.pitch = 0.72
-            setRate(1)
+            SleepTimer.shared.minutes = 30
+            showSettings = true
             return
         case "touropen":
             // A settled tour frame centred on a planet (Jupiter), UI hidden. The live tour

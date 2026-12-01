@@ -114,14 +114,12 @@
 "settings.music" = "Musika";
 "settings.scaleNote" = "Totoo sa sukat ang laki at layo, kaya napakaliit ng mga planeta kumpara sa espasyo sa pagitan nila. I-tap malapit sa isang bagay sa kalawakan o piliin ito sa listahan para lumipad doon.";
 "settings.title" = "Settings";
-"settings.ufo" = "UFO mode";
 "settings.version" = "Bersyon";
-"sleep.duration" = "%@ (na) minuto";
 "sleep.minutes" = "%@ min";
 "sleep.mode" = "Tulog";
 "sleep.off" = "Off";
 "sleep.remaining" = "Hihinto sa %@";
-"sleep.started" = "Nagsimula na ang sleep mode. Sa loob ng %@, titigil ang musika at matutulog ang screen.";
+"sleep.started" = "Nagsimula na ang sleep mode. Sa loob ng 30 minuto, titigil ang musika at matutulog ang screen.";
 "sleep.title" = "Sleep timer";
 "speed.dayPerSec" = "1 araw/s";
 "speed.decadePerSec" = "10 taon/s";

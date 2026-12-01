@@ -114,14 +114,12 @@
 "settings.music" = "音楽";
 "settings.scaleNote" = "大きさも距離も本物の比率なので、惑星は間の空間に比べてとても小さく見えます。天体の近くをタップするか、一覧から選ぶと近くまで飛べます。";
 "settings.title" = "設定";
-"settings.ufo" = "UFOモード";
 "settings.version" = "バージョン";
-"sleep.duration" = "%@分";
 "sleep.minutes" = "%@分";
 "sleep.mode" = "睡眠";
 "sleep.off" = "オフ";
 "sleep.remaining" = "残り %@";
-"sleep.started" = "睡眠モードを始めました。%@後に音楽が止まり、画面が消えます。";
+"sleep.started" = "睡眠モードを始めました。30分後に音楽が止まり、画面が消えます。";
 "sleep.title" = "スリープタイマー";
 "speed.dayPerSec" = "1日/秒";
 "speed.decadePerSec" = "10年/秒";

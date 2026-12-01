@@ -114,14 +114,12 @@
 "settings.music" = "מוזיקה";
 "settings.scaleNote" = "הגדלים והמרחקים בקנה מידה אמיתי, ולכן כוכבי הלכת זעירים לעומת המרחק ביניהם. הקישו ליד גרם שמיים או בחרו אותו ברשימה כדי לטוס אליו.";
 "settings.title" = "הגדרות";
-"settings.ufo" = "מצב עב\\\"מים";
 "settings.version" = "גרסה";
-"sleep.duration" = "%@ דקות";
 "sleep.minutes" = "%@ דק׳";
 "sleep.mode" = "שינה";
 "sleep.off" = "כבוי";
 "sleep.remaining" = "נעצר בעוד %@";
-"sleep.started" = "מצב שינה התחיל. בעוד %@ המוזיקה תיעצר והמסך ייכבה.";
+"sleep.started" = "מצב שינה התחיל. בעוד 30 דקות המוזיקה תיעצר והמסך ייכבה.";
 "sleep.title" = "טיימר שינה";
 "speed.dayPerSec" = "יום/שנ׳";
 "speed.decadePerSec" = "עשור/שנ׳";
