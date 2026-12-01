@@ -93,6 +93,7 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         scene.rootNode.addChildNode(skyRoot)
         ufos.root.renderingOrder = 18
         scene.rootNode.addChildNode(ufos.root)
+        ufos.attachSky(skyRoot)
 
         let ambient = SCNNode()
         ambient.light = SCNLight()
@@ -107,6 +108,9 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         scene.rootNode.addChildNode(sunLight)
 
         for body in Catalog.all { addBody(body) }
+        ufos.attachSurfaces(mars: orientNodes[BodyID.mars.rawValue],
+                            moon: orientNodes[BodyID.moon.rawValue],
+                            phobos: orientNodes[BodyID.phobos.rawValue])
 
         let glow = SCNPlane(width: 1, height: 1)
         let gm = SCNMaterial()
@@ -671,10 +675,18 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         state.labels = items
         state.markers = items.map { ScreenMarker(id: $0.id, point: $0.point, radius: $0.radius) }
 
-        let ufoDemo = ProcessInfo.processInfo.arguments.contains("ufo")
-            && ProcessInfo.processInfo.arguments.contains("-shot")
+        let args = ProcessInfo.processInfo.arguments
+        let shotDemo: String? = {
+            guard args.contains("-shot") else { return nil }
+            for name in ["ufoumuamua", "ufoearth", "ufosaturn", "ufomars", "ufomoon",
+                         "ufophobos", "ufowow", "ufotabby", "ufospots", "ufo"] {
+                if args.contains(name) { return name }
+            }
+            return nil
+        }()
         ufos.update(enabled: state.ufoMode, now: now, focusKm: focusKm, cameraKm: camEcl,
-                    sunKm: st[.sun], focusRadius: Catalog.body(state.focus).radiusKm, demo: ufoDemo)
+                    sunKm: st[.sun], st: st, focusRadius: Catalog.body(state.focus).radiusKm,
+                    pinned: state.ufoSpot, demo: shotDemo)
 
         if now - lastSnapshot > 0.25 {
             lastSnapshot = now

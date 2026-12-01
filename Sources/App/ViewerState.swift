@@ -36,6 +36,8 @@ struct ApproachFly {
     var start: CFTimeInterval
     var duration: CFTimeInterval
     var hold: Double?
+    /// When set, the arrival is the live UFO-spot pose (re-anchored each frame).
+    var ufoSpot: UFOSpot? = nil
     /// End pose locked to the body's position at `jd` (stable framing as the body moves).
     func endPose(body: V3) -> CameraPose {
         CameraPose(position: body + arrivalDir * arrivalDistance, lookAt: body, up: arrivalUp)
@@ -79,6 +81,7 @@ final class ViewerState: @unchecked Sendable {
     private var _lastTourPose: CameraPose?
     private var _mode: FrameMode = .heliocentric
     private var _ufoMode = false
+    private var _ufoSpot: UFOSpot?
     private var _options = DisplayOptions()
     private var _markers: [ScreenMarker] = []
     private var _labels: [LabelItem] = []
@@ -114,6 +117,7 @@ final class ViewerState: @unchecked Sendable {
             _scenicCenterOnBody = false
             _approachFly = nil
             _followId = nil
+            _ufoSpot = nil
             _fly = nil
             _sleepFraming = false
         }
@@ -133,6 +137,7 @@ final class ViewerState: @unchecked Sendable {
             _scenicCenterOnBody = false
             _approachFly = nil
             _followId = nil
+            _ufoSpot = nil
             _fly = nil
             _sleepFraming = false
         }
@@ -177,6 +182,7 @@ final class ViewerState: @unchecked Sendable {
     var approachFly: ApproachFly? { get { locked { _approachFly } } set { locked { _approachFly = newValue } } }
     var mode: FrameMode { get { locked { _mode } } set { locked { _mode = newValue } } }
     var ufoMode: Bool { get { locked { _ufoMode } } set { locked { _ufoMode = newValue } } }
+    var ufoSpot: UFOSpot? { get { locked { _ufoSpot } } set { locked { _ufoSpot = newValue } } }
     var options: DisplayOptions { get { locked { _options } } set { locked { _options = newValue } } }
     var markers: [ScreenMarker] { get { locked { _markers } } set { locked { _markers = newValue } } }
     var labels: [LabelItem] { get { locked { _labels } } set { locked { _labels = newValue } } }
@@ -250,6 +256,7 @@ final class ViewerState: @unchecked Sendable {
             var dir = toPose.position - body1
             if length(dir) < 1 { dir = V3(1, 0, 0) }
             _followId = nil
+            _ufoSpot = nil
             _approachFly = ApproachFly(from: fromPose, toId: id, arrivalDir: normalize(dir),
                                        arrivalDistance: length(dir) > 1 ? length(toPose.position - body1) : d1,
                                        arrivalUp: toPose.up,
@@ -264,6 +271,55 @@ final class ViewerState: @unchecked Sendable {
         }
     }
 
+
+    /// Fly a straight ease-out approach to a UFO-mode anomaly, zoomed close enough to see it.
+    func beginApproach(to spot: UFOSpot, hold: Double? = nil) {
+        locked {
+            let st = Ephemeris.state(jd: clock.jd)
+            let fromPose = currentPoseLocked(state: st)
+            _ufoSpot = spot
+            let toPose = UFOSpots.pose(spot, now: CACurrentMediaTime(), state: st, pinned: true)
+            let duration = TourFlight.duration(from: fromPose, to: toPose)
+            let id = spot.focus
+            var dir = toPose.position - toPose.lookAt
+            if length(dir) < 1 { dir = toPose.position - st[id] }
+            if length(dir) < 1 { dir = V3(1, 0, 0) }
+            _followId = nil
+            _approachFly = ApproachFly(from: fromPose, toId: id, arrivalDir: normalize(dir),
+                                       arrivalDistance: max(length(dir), 1),
+                                       arrivalUp: toPose.up,
+                                       start: CACurrentMediaTime(), duration: duration, hold: hold,
+                                       ufoSpot: spot)
+            _focus = id
+            _fly = nil
+            _customPose = nil
+            _scenicShot = nil
+            _scenicDrift = 0
+            _scenicCenterOnBody = false
+            _sleepFraming = false
+        }
+    }
+
+    /// Snap to a UFO spot (screenshots). The follow lock keeps the feature framed.
+    func lockToUFOSpot(_ spot: UFOSpot) {
+        locked {
+            _ufoSpot = spot
+            _focus = spot.focus
+            _approachFly = nil
+            _followId = spot.focus
+            _fly = nil
+            _customPose = nil
+            _scenicShot = nil
+            _scenicDrift = 0
+            _scenicCenterOnBody = false
+            _sleepFraming = false
+            let st = Ephemeris.state(jd: clock.jd)
+            let pose = UFOSpots.pose(spot, now: CACurrentMediaTime(), state: st, pinned: true)
+            seedOrbitLocked(from: pose, focus: spot.focus, state: st)
+            // Keep the follow lock (seedOrbitLocked does not clear it).
+        }
+    }
+
     /// Interpolated pose of a picker approach, or nil if none is in flight.
     /// The destination is re-anchored to the live body each frame so the globe stays locked
     /// and there is no jitter or jump when the flight ends.
@@ -271,8 +327,14 @@ final class ViewerState: @unchecked Sendable {
         locked {
             guard let fly = _approachFly else { return nil }
             let u = fly.hold ?? min(1, (now - fly.start) / max(fly.duration, 1e-6))
-            let body = Ephemeris.position(fly.toId, jd: clock.jd)
-            return TourFlight.approach(from: fly.from, to: fly.endPose(body: body), t: u)
+            let to: CameraPose
+            if let spot = fly.ufoSpot {
+                to = UFOSpots.pose(spot, now: now, state: Ephemeris.state(jd: clock.jd), pinned: true)
+            } else {
+                let body = Ephemeris.position(fly.toId, jd: clock.jd)
+                to = fly.endPose(body: body)
+            }
+            return TourFlight.approach(from: fly.from, to: to, t: u)
         }
     }
 
@@ -289,6 +351,7 @@ final class ViewerState: @unchecked Sendable {
             _followDir = normalize(dir)
             _followDistance = length(dir)
             _followUp = length(pose.up) > 1e-8 ? pose.up : (_approachFly?.arrivalUp ?? V3(0, 0, 1))
+            _ufoSpot = _approachFly?.ufoSpot
             seedOrbitLocked(from: pose, focus: id, state: st)
             _approachFly = nil
             _fly = nil
@@ -301,6 +364,9 @@ final class ViewerState: @unchecked Sendable {
     /// Body-relative pose after a picker arrival; nil if the user has taken over the orbit camera.
     func followPose() -> CameraPose? {
         locked {
+            if let spot = _ufoSpot, _followId != nil {
+                return UFOSpots.pose(spot, now: CACurrentMediaTime(), state: Ephemeris.state(jd: clock.jd), pinned: true)
+            }
             guard let id = _followId, _followDistance > 0 else { return nil }
             let body = Ephemeris.position(id, jd: clock.jd)
             return CameraPose(position: body + _followDir * _followDistance, lookAt: body, up: _followUp)
@@ -308,7 +374,7 @@ final class ViewerState: @unchecked Sendable {
     }
 
     func clearFollowLock() {
-        locked { _followId = nil }
+        locked { _followId = nil; _ufoSpot = nil }
     }
 
     func takePendingArrival() -> BodyID? {
@@ -325,18 +391,32 @@ final class ViewerState: @unchecked Sendable {
             guard let fly = _approachFly else { return nil }
             let u = fly.hold ?? min(1, (now - fly.start) / max(fly.duration, 1e-6))
             let id = fly.toId
-            let body = Ephemeris.position(id, jd: clock.jd)
-            let pose = TourFlight.approach(from: fly.from, to: fly.endPose(body: body), t: u)
+            let to: CameraPose
+            if let spot = fly.ufoSpot {
+                to = UFOSpots.pose(spot, now: now, state: Ephemeris.state(jd: clock.jd), pinned: true)
+            } else {
+                let body = Ephemeris.position(id, jd: clock.jd)
+                to = fly.endPose(body: body)
+            }
+            let pose = TourFlight.approach(from: fly.from, to: to, t: u)
             _approachFly = nil
+            _ufoSpot = nil
             return (pose, id)
         }
     }
 
     private func currentPoseLocked(state st: EphemerisState) -> CameraPose {
         if let fly = _approachFly {
-            let u = fly.hold ?? min(1, (CACurrentMediaTime() - fly.start) / max(fly.duration, 1e-6))
-            let body = Ephemeris.position(fly.toId, jd: clock.jd)
-            return TourFlight.approach(from: fly.from, to: fly.endPose(body: body), t: u)
+            let now = CACurrentMediaTime()
+            let u = fly.hold ?? min(1, (now - fly.start) / max(fly.duration, 1e-6))
+            let to: CameraPose
+            if let spot = fly.ufoSpot {
+                to = UFOSpots.pose(spot, now: now, state: Ephemeris.state(jd: clock.jd), pinned: true)
+            } else {
+                let body = Ephemeris.position(fly.toId, jd: clock.jd)
+                to = fly.endPose(body: body)
+            }
+            return TourFlight.approach(from: fly.from, to: to, t: u)
         }
         if let p = tourPoseLocked(state: st, now: CACurrentMediaTime()) { return p }
         if let p = _customPose { return p }
@@ -359,7 +439,11 @@ final class ViewerState: @unchecked Sendable {
         let rel = Frames.eclToScene * (pose.position - st[focus])
         let d = length(rel)
         _focus = focus
-        _distanceKm = max(d, Self.minDistance(focus))
+        let floor = _ufoSpot != nil
+            ? Catalog.body(focus).radiusKm * max(Catalog.body(focus).shape.x, Catalog.body(focus).shape.y,
+                                                   Catalog.body(focus).shape.z, 1) * 1.015
+            : Self.minDistance(focus)
+        _distanceKm = max(d, floor)
         if d > 1e-6 {
             _pitch = asin(max(-1, min(1, rel.y / d)))
             _yaw = atan2(rel.x, rel.z)

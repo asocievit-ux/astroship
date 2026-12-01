@@ -17,6 +17,27 @@ struct BodyPicker: View {
     var body: some View {
         NavigationStack {
             List {
+                if model.ufoMode {
+                    Section(L("picker.ufospots")) {
+                        ForEach(UFOSpot.allCases) { spot in
+                            Button {
+                                model.selectUFOSpot(spot)
+                                dismiss()
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: Self.icon(for: spot))
+                                        .font(.body)
+                                        .foregroundStyle(Color.accentColor)
+                                        .frame(width: 28)
+                                    Text(spot.localizedName)
+                                        .foregroundStyle(.primary)
+                                    Spacer()
+                                }
+                            }
+                            .accessibilityLabel(spot.localizedName)
+                        }
+                    }
+                }
                 Section(L("picker.planets")) { row(Self.planets, size: 62) }
                 Section(L("picker.dwarfs")) { row(Self.small, size: 50) }
                 Section(L("picker.moons")) {
@@ -42,6 +63,25 @@ struct BodyPicker: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private static func icon(for spot: UFOSpot) -> String {
+        switch spot {
+        case .cydonia: return "face.smiling"
+        case .moonBase: return "building.2"
+        case .apollo: return "sparkle"
+        case .phobosMonolith: return "rectangle.portrait"
+        case .blackKnight: return "satellite"
+        case .saturnObject: return "oval"
+        case .sunAnomalies: return "sun.max"
+        case .oumuamua: return "airplane"
+        case .sts75: return "circle.grid.3x3"
+        case .issLights: return "light.beacon.max"
+        case .ticTac: return "capsule"
+        case .phoenix: return "chevron.down"
+        case .wow: return "dot.radiowaves.left.and.right"
+        case .tabby: return "star"
+        }
     }
 
     private func row(_ ids: [BodyID], size: CGFloat, inset: Bool = true) -> some View {
