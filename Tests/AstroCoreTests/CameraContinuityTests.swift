@@ -1,4 +1,5 @@
 import XCTest
+import simd
 @testable import AstroCore
 
 /// No teleport: camera position and orientation stay continuous for tour and picker
