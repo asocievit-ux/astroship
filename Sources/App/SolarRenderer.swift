@@ -346,10 +346,11 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             // A coarse segment subtending more than ~1.5° at the camera is visibly polygonal.
             guard coarseSeg > camDist * 0.026 else { fine.isHidden = true; continue }
             let halfVis = camDist * tan(ScenicFraming.fovY / 2) * 1.6
-            let frac = min(0.25, max(0.006, (halfVis * 2.4) / (2 * .pi * a)))
+            let windowKm = max(halfVis * 2.4, camDist * 0.8)
+            let frac = min(0.25, windowKm / (2 * .pi * a))
             let targetSeg = max(camDist * 0.012, 1)
-            let n = min(720, max(193, Int((2 * .pi * a * 2 * frac) / targetSeg)))
-            let pts = Ephemeris.orbitArc(body.id, jd: jd, fromFraction: -frac, toFraction: frac, count: n | 1)
+            let n = min(2048, max(257, Int((2 * windowKm) / targetSeg) + 1)) | 1
+            let pts = Ephemeris.orbitArc(body.id, jd: jd, fromFraction: -frac, toFraction: frac, count: n)
             guard pts.count >= 2 else { fine.isHidden = true; continue }
             let c = SIMD3<Float>(Float(body.color.0), Float(body.color.1), Float(body.color.2)) * (body.kind == .moon ? 0.35 : 0.45)
             let f = pts.map { $0.sceneUnits }

@@ -48,10 +48,14 @@ public enum TourFlight {
         // Direction can settle a little earlier than the close approach.
         let dir = slerpUnit(dir0, dir1, smooth(min(1, u / 0.70)))
         var pos = target + dir * dist
-        let liftAmt = sin(.pi * u) * max(d1 * 0.6, 40_000)
+        // Lift scales with the trip (a fixed 40,000 km hop would teleport Phobos→Deimos)
+        // and eases with zero slope at both ends so the flight inherits the stop's motion.
+        let gap = max(length(to.position - from.position), 1)
+        let liftMax = min(max(d1 * 0.6, min(40_000, gap * 0.6)), gap * 0.35)
+        let ease = u * u * (1 - u) * (1 - u) * 16
         let upHint = length(to.up) > 1e-8 ? normalize(to.up) : V3(0, 0, 1)
         let lift = upHint - dir * dot(upHint, dir)
-        if length(lift) > 1e-8 { pos += normalize(lift) * liftAmt * 0.25 }
+        if length(lift) > 1e-8 { pos += normalize(lift) * liftMax * ease }
         // Look at the destination early so the target is in frame for most of the trip.
         let lookT = smooth(min(1, u / 0.18))
         let look = mix(from.lookAt, to.lookAt, lookT)

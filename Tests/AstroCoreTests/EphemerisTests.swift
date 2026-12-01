@@ -128,9 +128,10 @@ final class EphemerisTests: XCTestCase {
         let dView = Catalog.body(id).radiusKm * 8
         let a = length(Ephemeris.relativeToParent(id, jd: jd))
         let halfVis = dView * tan(ScenicFraming.fovY / 2) * 1.6
-        let frac = min(0.25, max(0.006, (halfVis * 2.4) / (2 * .pi * a)))
+        let windowKm = max(halfVis * 2.4, dView * 0.8)
+        let frac = min(0.25, windowKm / (2 * .pi * a))
         let targetSeg = max(dView * 0.012, 1)
-        let n = min(720, max(193, Int((2 * .pi * a * 2 * frac) / targetSeg))) | 1
+        let n = min(2048, max(257, Int((2 * windowKm) / targetSeg) + 1)) | 1
         let pts = Ephemeris.orbitArc(id, jd: jd, fromFraction: -frac, toFraction: frac, count: n)
         XCTAssertGreaterThan(pts.count, 100)
         var maxSeg = 0.0
