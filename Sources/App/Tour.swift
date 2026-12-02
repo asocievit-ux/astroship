@@ -12,10 +12,11 @@ import AstroCore
 /// Stops start on the sunlit side (~30° phase). A moon is framed with its parent planet visible
 /// behind it, leaning toward the Sun as far as that composition allows.
 ///
-/// Between stops the camera uses `ComfortFlight` (against motion sickness): first a slow turn
-/// in place toward the next body (≤ 25°/s, eased), then a straight flight to the predicted
-/// arrival pose with the eyes on the destination, no roll, the destination growing at a capped
-/// rate and the speed lowered wherever the view would turn faster than 12°/s. Each stop frames
+/// Between stops (and for picker / orbit-tap flights) the camera uses `ComfortFlight`: first a
+/// turn in place toward the next body (≤ 40°/s, eased), then a straight flight to the predicted
+/// arrival pose with the eyes on the destination and no roll: gentle departure, a fast middle
+/// (up to ×16 per second on the destination's distance), gentle arrival; the speed is lowered
+/// wherever the view would turn faster than 14°/s. Each stop frames
 /// the whole body (Saturn with its rings) on its sunlit side. During the stop the camera drifts
 /// in a very slow orbit and slight dolly (1.2°/s) that eases in after arrival and eases out
 /// before departure. Poses are evaluated by the renderer every frame (even motion).
@@ -345,7 +346,10 @@ final class TourDirector {
         guard let model else { return nil }
         // Same sources as the renderer, so a tour/picker handoff never starts from a
         // reconstructed orbit camera that disagrees with the on-screen pose.
-        if let p = model.viewer.approachPose(now: CACurrentMediaTime()) { return p }
+        let now = CACurrentMediaTime()
+        if let p = model.viewer.approachPose(now: now) { return p }
+        // The pose the renderer is drawing right now (not the director's 30 Hz sample).
+        if let player = model.viewer.tourPlayer { return player(now, state) }
         if let p = model.viewer.followPose() { return p }
         if let p = model.viewer.customPose { return p }
         if model.viewer.sleepFraming {

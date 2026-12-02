@@ -48,8 +48,7 @@ final class AppOpenCoordinator: NSObject, FullScreenContentDelegate {
             guard !model.interacted, !store.adsRemoved else { return }
             loaded.fullScreenContentDelegate = self
             ad = loaded
-            await AdCloseGuide.presentBriefly()
-            guard !model.interacted, !store.adsRemoved else { return }
+            guard !model.interacted, !store.adsRemoved else { ad = nil; return }
             loaded.present(from: nil)
         } catch {
             ad = nil

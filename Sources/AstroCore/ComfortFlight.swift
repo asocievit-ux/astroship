@@ -13,16 +13,21 @@ import simd
 ///    rushing up at the end, and the speed is lowered wherever the gaze would otherwise turn
 ///    faster than `maxTravelTurnRate` (e.g. swinging round to a planet's sunlit side). Speed
 ///    starts and ends at rest with a capped acceleration.
-/// The field of view never changes. The picker keeps the quicker `TourFlight`.
+/// The field of view never changes. Used by the tour, the body picker and orbit taps.
 public enum ComfortFlight {
     /// Peak turn rate in place (rad/s).
-    public static let maxTurnRate = rad(25)
+    public static let maxTurnRate = rad(40)
     /// Peak gaze turn rate while moving (rad/s).
-    public static let maxTravelTurnRate = rad(12)
-    /// Peak apparent growth of the destination (e-folds of distance per second; 0.65 ≈ ×1.9/s).
-    public static let maxZoomRate = 0.65
-    /// Acceleration cap in log-distance (e-folds/s²).
-    public static let maxZoomAccel = 0.3
+    public static let maxTravelTurnRate = rad(14)
+    /// Slow-fast-slow: near each end the speed follows the gentle build-39 profile (zoom rate
+    /// ≤ `endZoomRate` e-folds/s, accelerating at `endZoomAccel` e-folds/s²); further from the
+    /// ends it keeps accelerating faster (`midZoomAccel`) up to `maxZoomRate` for the fast middle.
+    public static let endZoomRate = 0.65
+    public static let endZoomAccel = 0.3
+    public static let midZoomAccel = 1.6
+    /// Peak apparent growth of the destination in the middle (e-folds of distance per second;
+    /// 2.8 ≈ ×16/s).
+    public static let maxZoomRate = 2.8
     /// Turns smaller than this are skipped (the travel just starts).
     public static let minTurnAngle = rad(0.5)
     /// Peak/mean speed of the quintic ease 6x⁵−15x⁴+10x³.
@@ -66,7 +71,7 @@ public enum ComfortFlight {
         let upA = angle(unit(from.up), unit(to.up))
         let m = max(a, upA * 0.5)
         if m < minTurnAngle { return 0 }
-        return max(1.5, quinticPeak * m / maxTurnRate)
+        return max(1.2, quinticPeak * m / maxTurnRate)
     }
 
     /// Log-distance travel geometry: ρ = |p − P1| + r with r = |P1 − G|, from ρ0 down to r.
@@ -91,6 +96,14 @@ public enum ComfortFlight {
         }
     }
 
+    /// Speed limit (e-folds/s) at log-distance `d` from the start or the goal: the gentle
+    /// end profile first, then faster acceleration toward the fast middle.
+    static func endSpeed(_ d: Double) -> Double {
+        let d0 = endZoomRate * endZoomRate / (2 * endZoomAccel)
+        if d <= d0 { return (2 * endZoomAccel * max(d, 0)).squareRoot() }
+        return (endZoomRate * endZoomRate + 2 * midZoomAccel * (d - d0)).squareRoot()
+    }
+
     /// Time table for the travel: velocity planning on a log-distance grid with the zoom-rate,
     /// gaze-rate and acceleration caps (forward/backward passes), starting and ending at rest.
     static func travelTable(from: CameraPose, to: CameraPose) -> (t: [Double], v: [Double]) {
@@ -111,9 +124,10 @@ public enum ComfortFlight {
         for k in 0...n {
             let a = max(turn[k], turn[min(k + 1, n)], turn[max(k - 1, 0)])
             if a > 1e-12 { v[k] = min(v[k], maxTravelTurnRate / a) }
+            v[k] = min(v[k], endSpeed(Double(k) * dl), endSpeed(Double(n - k) * dl))
         }
         v[0] = 0; v[n] = 0
-        let A = maxZoomAccel
+        let A = midZoomAccel
         for k in 1...n { v[k] = min(v[k], (v[k - 1] * v[k - 1] + 2 * A * dl).squareRoot()) }
         for k in stride(from: n - 1, through: 0, by: -1) { v[k] = min(v[k], (v[k + 1] * v[k + 1] + 2 * A * dl).squareRoot()) }
         var t = [Double](repeating: 0, count: n + 1)

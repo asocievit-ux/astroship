@@ -106,50 +106,69 @@ final class ComfortBeltTests: XCTestCase {
         XCTAssertEqual(AsteroidBelt().asteroids[123].a, belt.asteroids[123].a)
     }
 
-    func testBeltInvisibleFromFarAndVisibleClose() {
+    /// Dense dotted ring: many asteroids in the 2.1–3.3 au band, no empty Kirkwood gap
+    /// violations, thin in z, and the positions move with time.
+    func testBeltIsADenseRingWithKirkwoodGaps() {
         let belt = AsteroidBelt()
         let pos = belt.positions(jd: jd)
+        let r = pos.map { length($0) / Frames.au }
+        XCTAssertGreaterThan(r.filter { $0 > 1.8 && $0 < 3.7 }.count, pos.count * 95 / 100)
+        // Thickness: most asteroids within ±0.8 au of the ecliptic.
+        XCTAssertGreaterThan(pos.filter { abs($0.z) / Frames.au < 0.8 }.count, pos.count * 90 / 100)
+        // Kirkwood gaps: semi-major axes avoid 2.50 / 2.82 au.
+        XCTAssertEqual(belt.asteroids.filter { abs($0.a - 2.502) < 0.025 || abs($0.a - 2.825) < 0.02 }.count, 0)
+        // Angularly spread all round the Sun (every 30° sector populated).
+        var sectors = Set<Int>()
+        for p in pos { sectors.insert(Int((atan2(p.y, p.x) + .pi) / (.pi / 6)) % 12) }
+        XCTAssertEqual(sectors.count, 12)
+        let later = belt.positions(jd: jd + 200)
+        XCTAssertGreaterThan(length(later[5] - pos[5]), 1e7)
+    }
+
+    /// Slow-fast-slow: gentle at both ends (no faster than the build-39 ramp), fast in the
+    /// middle, and a long hop takes far less time than before (build 39: ~25 s).
+    func testSlowFastSlowProfile() {
         let st = Ephemeris.state(jd: jd)
-        let sun = st[.sun]
-        // From a 53 au overview, from 8 au above the Sun, from Saturn and Neptune: nothing.
-        let over = V3(0.4, 0.3, 0.8) * (53 * Frames.au / length(V3(0.4, 0.3, 0.8)))
-        let above = V3(0, 0, 1.25e9)
-        for cam in [over, above, st[.saturn] - sun, st[.neptune] - sun] {
-            XCTAssertEqual(belt.visible(positions: pos, camera: cam).count, 0)
+        let from = ScenicFraming.tourStopPose(id: .earth, state: st, distanceKm: ScenicFraming.tourStopDistance(.earth))
+        let to = ScenicFraming.tourStopPose(id: .neptune, state: st, distanceKm: ScenicFraming.tourStopDistance(.neptune))
+        let plan = ComfortFlight.makePlan(from: from, to: to, arrivalJd: jd)
+        let t = plan.travelTimes, v = plan.travelSpeeds
+        XCTAssertLessThan(plan.travelSeconds, 14, "travel \(plan.travelSeconds)s")
+        XCTAssertGreaterThan(v.max()!, 2.0)
+        XCTAssertLessThanOrEqual(v.max()!, ComfortFlight.maxZoomRate + 1e-9)
+        let T = plan.travelSeconds
+        for k in 0..<t.count {
+            // Departure: speed never above the gentle ramp (0.3 e-fold/s per second) for the first 2 s.
+            if t[k] <= 2.0 { XCTAssertLessThanOrEqual(v[k], ComfortFlight.endZoomAccel * t[k] * 1.1 + 1e-6) }
+            // Arrival: mirror.
+            if T - t[k] <= 2.0 { XCTAssertLessThanOrEqual(v[k], ComfortFlight.endZoomAccel * (T - t[k]) * 1.1 + 1e-6) }
         }
-        // From Earth: at most a handful of faint ones (no band).
-        let fromEarth = belt.visible(positions: pos, camera: st[.earth] - sun)
-        XCTAssertLessThan(fromEarth.count, 25)
-        // From inside the belt (Ceres, Vesta): a scattering of points.
-        for id in [BodyID.ceres, .vesta] {
-            XCTAssertGreaterThan(belt.visible(positions: pos, camera: st[id] - sun).count, 3)
-        }
-        // Next to the biggest asteroid (2 million km): it shows.
-        let big = belt.asteroids.indices.max { belt.asteroids[$0].diameterKm < belt.asteroids[$1].diameterKm }!
-        let p = pos[big]
-        let cam = p + normalize(-p) * 2e6
-        let vis = belt.visible(positions: pos, camera: cam)
-        XCTAssert(vis.contains { $0.index == big })
-        // Fade is smooth: brightness is continuous in magnitude, 0 at the limit.
-        XCTAssertEqual(AsteroidBelt.brightness(magnitude: AsteroidBelt.limitMagnitude), 0)
-        XCTAssertGreaterThan(AsteroidBelt.brightness(magnitude: AsteroidBelt.fullMagnitude), 0.2)
-        var prev = AsteroidBelt.brightness(magnitude: 9)
-        for k in 0...600 {
-            let m = 9 - Double(k) * 0.01
-            let b = AsteroidBelt.brightness(magnitude: m)
-            XCTAssertLessThan(abs(b - prev), 0.02)
-            prev = b
+        // Fast middle: much faster than the ends.
+        XCTAssertGreaterThan(v[t.count / 2], 4 * v[t.firstIndex { $0 > 1.0 }!])
+        // Monotone time, ends at rest.
+        XCTAssertEqual(v.first!, 0); XCTAssertEqual(v.last!, 0)
+        for k in 1..<t.count { XCTAssertGreaterThanOrEqual(t[k], t[k - 1]) }
+        // Pose is continuous and the path stays on the straight line.
+        var prev = plan.pose(at: 0)
+        for k in 1...Int(plan.duration * 60) {
+            let p = plan.pose(at: Double(k) / 60)
+            if Double(k) / 60 > plan.turnSeconds {
+                let d = to.position - from.position
+                let off = length(cross(p.position - from.position, normalize(d)))
+                XCTAssertLessThan(off, 1e-3 * length(d) + 1)
+            }
+            XCTAssertLessThan(ComfortFlight.angle(viewDir(prev), viewDir(p)) * 60, ComfortFlight.maxTurnRate * 1.05)
+            prev = p
         }
     }
 
-    func testBeltCullMatchesExactMagnitude() {
-        let belt = AsteroidBelt(count: 2000)
-        let pos = belt.positions(jd: jd)
-        let cam = pos[10] + V3(3e6, -1e6, 5e5)
-        let fast = Set(belt.visible(positions: pos, camera: cam).map(\.index))
-        for (k, s) in belt.asteroids.enumerated() {
-            let m = AsteroidBelt.apparentMagnitude(h: s.h, asteroid: pos[k], camera: cam)
-            XCTAssertEqual(fast.contains(k), m < AsteroidBelt.limitMagnitude)
-        }
+    /// Why the origin must be the camera: a Float scene position a few million units from the
+    /// origin moves in coarse steps, so a camera creeping away from a planet shakes it.
+    func testFloatOriginQuantisation() {
+        let far = Float(4.5e6)   // Neptune's distance in 1000 km units
+        let step = far.ulp
+        XCTAssertGreaterThan(step, 0.25)    // ≥ 250 km jumps next to a ~25 000 km planet
+        let near = Float(30)                // camera-relative: planet ~30 units away
+        XCTAssertLessThan(near.ulp, 1e-5)
     }
 }

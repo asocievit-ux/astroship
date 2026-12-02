@@ -15,17 +15,17 @@ struct DisplayOptions: Equatable {
     var belt = true
 }
 
-/// A camera flight to a body (picker, orbit tap): the shared `TourFlight` plan, held
-/// mid-flight only for screenshots.
+/// A camera flight to a body (picker, orbit tap): the shared `ComfortFlight` plan (same as the
+/// tour), held mid-flight only for screenshots.
 struct ApproachFly {
-    var plan: TourFlight.Plan
+    var plan: ComfortFlight.Plan
     var toId: BodyID
     var start: CFTimeInterval
     var hold: Double?
 
     func pose(now: CFTimeInterval) -> CameraPose {
-        let u = hold ?? min(1, (now - start) / max(plan.duration, 1e-6))
-        return TourFlight.pose(from: plan.from, to: plan.to, t: u, duration: plan.duration)
+        if let hold { return plan.pose(progress: hold) }
+        return plan.pose(at: now - start)
     }
     func finished(now: CFTimeInterval) -> Bool { hold == nil && now - start >= plan.duration }
 }
@@ -131,7 +131,8 @@ final class ViewerState: @unchecked Sendable {
     static let maxDistanceKm = 3.0e11
 
     /// Fly from the current camera to a well-framed arrival at `id` with the shared flight
-    /// (straight line to the predicted arrival pose; 1 s ease-in, cruise, 2.5 s ease-out).
+    /// (`ComfortFlight`: turn in place, then a straight line to the predicted arrival pose,
+    /// slow-fast-slow).
     /// Planets arrive on their sunlit side; moons keep the parent in the background.
     /// `hold` keeps the flight at that progress (0...1) for screenshots.
     func beginApproach(to id: BodyID, hold: Double? = nil) {
@@ -144,7 +145,7 @@ final class ViewerState: @unchecked Sendable {
             let st = Ephemeris.state(jd: clock.jd)
             let fromPose = currentPoseLocked(state: st, now: now)
             let d1 = Self.arrivalDistance(id, viewSize: _viewSize)
-            let plan = TourFlight.plan(from: fromPose, jd: clock.jd, daysPerSecond: clock.rate / 86_400) { jd in
+            let plan = ComfortFlight.plan(from: fromPose, jd: clock.jd, daysPerSecond: clock.rate / 86_400) { jd in
                 ScenicFraming.pickerArrivalPose(id: id, state: Ephemeris.state(jd: jd), distanceKm: d1)
             }
             _followId = nil

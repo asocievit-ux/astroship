@@ -735,8 +735,7 @@ final class AppModel: ObservableObject {
             setRate(1)
             return
         case "beltfar":
-            // Far heliocentric overview (~53 AU). Build 39: the real-scale belt is invisible
-            // from here (asteroids far below the brightness limit).
+            // Far heliocentric overview (~53 AU): the belt stays a visible dotted ring.
             viewing = true
             showInfo = false
             setOrbitDisplay(.solar)
@@ -908,6 +907,21 @@ final class AppModel: ObservableObject {
             options.belt = true
             options.comets = true
             tour.startHeldFly(from: .stop(.body(.mars)), to: .stop(.body(.jupiter)), progress: 0.93)
+            return
+        case "beltover":
+            // Overview from above the Sun (~7 AU out): a clear dotted ring around the Sun.
+            viewing = true
+            showInfo = false
+            setOrbitDisplay(.solar)
+            mode = .heliocentric
+            viewer.mode = .heliocentric
+            options.orbits = false
+            options.belt = true
+            viewer.focus = .sun; focus = .sun
+            viewer.distanceKm = 1.0e9
+            viewer.yaw = 0.45
+            viewer.pitch = 1.2
+            setRate(1)
             return
         case "beltclose":
             // Real-scale belt seen from inside: 1.5 million km sunward of the largest belt
