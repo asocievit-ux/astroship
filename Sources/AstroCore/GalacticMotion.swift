@@ -27,20 +27,4 @@ public enum GalacticMotion {
         let v = peculiar
         return (deg(atan2(v.y, v.x)), deg(asin(v.z / length(v))))
     }
-
-    /// Heliocentric position at `jd`, shifted into the frame that moves with the galaxy, expressed relative
-    /// to the Sun at `referenceJD` (km). This is the helix: orbit + steady drift.
-    public static func galacticOffset(jd: Double, referenceJD: Double) -> V3 {
-        velocityEcliptic * ((jd - referenceJD) * 86_400)
-    }
-
-    /// Trail for a body: positions over [endJD - duration, endJD] in the galactic frame, relative to the Sun at endJD (km).
-    public static func trail(_ id: BodyID, endJD: Double, durationDays: Double, samples: Int) -> [V3] {
-        guard samples > 1 else { return [] }
-        let v = velocityEcliptic * 86_400
-        return (0..<samples).map { k in
-            let t = endJD - durationDays * Double(samples - 1 - k) / Double(samples - 1)
-            return Ephemeris.position(id, jd: t) + v * (t - endJD)
-        }
-    }
 }

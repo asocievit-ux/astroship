@@ -162,7 +162,6 @@ final class AmbientMusic: ObservableObject {
         skip(to: inc[(i - 1 + inc.count) % inc.count], record: false)
     }
 
-    func togglePlay() { setEnabled(!(Self.enabled && isPlaying)) }
 
     private func skip(to t: BGMTrack?, record: Bool = true) {
         guard let t else { return }

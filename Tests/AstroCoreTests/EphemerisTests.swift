@@ -77,36 +77,6 @@ final class EphemerisTests: XCTestCase {
         }
     }
 
-    /// The drawn orbit is sampled from the same parent-relative ephemeris as the body, and
-    /// index 0 is the current position, so the body sits on the path at several dates.
-    func testBodiesLieOnDrawnOrbits() {
-        let dates: [Double] = [AstroTime.j2000, jd, 2_464_000.0]
-        let ids: [BodyID] = [.mercury, .venus, .earth, .moon, .mars, .jupiter, .saturn,
-                             .io, .titan, .pluto, .ceres, .halley]
-        // One pixel at a tight body-centred zoom and at a Sun-centred overview (50° FOV, 2622 px tall).
-        func pixelKm(_ distanceKm: Double) -> Double {
-            2 * distanceKm * tan(25.0 * .pi / 180) / 2622
-        }
-        let closePx = pixelKm(26_000)       // ~9.3 km
-        let widePx = pixelKm(1.25e9)        // ~446_000 km
-        for date in dates {
-            for id in ids {
-                let rel = Ephemeris.relativeToParent(id, jd: date)
-                let pts = Ephemeris.orbitPolyline(id, jd: date, count: 720)
-                XCTAssertGreaterThan(pts.count, 16, "\(id) empty orbit at \(date)")
-                let miss = length(pts[0] - rel)
-                XCTAssertLessThan(miss, 1e-3, "\(id) at jd=\(date) is \(miss) km off its orbit vertex")
-                XCTAssertLessThan(miss, closePx)
-                XCTAssertLessThan(miss, widePx)
-                // Parent-centred: a moon polyline is much smaller than a heliocentric orbit.
-                if Catalog.body(id).kind == .moon {
-                    let rads = pts.map { length($0) }
-                    XCTAssertLessThan(rads.max() ?? 0, 2e7, "\(id) orbit is not parent-centred")
-                }
-            }
-        }
-    }
-
     func testTourVisitsEveryPlanetMoonAndDwarfOnce() {
         let ids = Catalog.tourBodyIDs
         XCTAssertEqual(ids.count, 35, "tour must visit every catalog planet, moon and dwarf once per cycle")
@@ -119,43 +89,5 @@ final class EphemerisTests: XCTestCase {
         XCTAssertEqual((byKind[.planet] ?? []).count, 8)
         XCTAssertEqual((byKind[.moon] ?? []).count, 21)
         XCTAssertEqual((byKind[.dwarf] ?? []).count, 6)
-    }
-
-    func testAdaptiveOrbitIsSmoothNearTheCamera() {
-        let jd = 2_461_000.0
-        let period = Catalog.periodDays(.earth, jd: jd) ?? 365.25
-        let p = Ephemeris.relativeToParent(.earth, jd: jd + period * 0.18)
-        let p2 = Ephemeris.relativeToParent(.earth, jd: jd + period * 0.18 + 0.01)
-        var tangent = p2 - p
-        if length(tangent) < 1 { tangent = V3(0, 1, 0) }
-        tangent = normalize(tangent)
-        let cam = p + normalize(p) * 18_000 - tangent * 55_000
-
-        let adaptive = Ephemeris.orbitPolylineAdaptive(.earth, jd: jd, cameraParentKm: cam)
-        XCTAssertGreaterThan(adaptive.count, 16)
-        XCTAssertLessThanOrEqual(adaptive.count, 3200)
-
-        // Near the camera, no long straight chord (the 720-point uniform ring has
-        // ~1.3 million km segments, which look like straight lines in a close-up).
-        func maxNearSpanAngle(_ pts: [V3]) -> Double {
-            var m = 0.0
-            let n = pts.count
-            for i in 0..<n {
-                let a = pts[i], b = pts[(i + 1) % n]
-                let mid = (a + b) * 0.5
-                let camDist = max(length(cam - mid), 1)
-                if camDist > 5e5 { continue }   // only the region in the close-up
-                m = max(m, length(b - a) / camDist)
-            }
-            return m
-        }
-        let uniform = Ephemeris.orbitPolyline(.earth, jd: jd, count: 720)
-        XCTAssertGreaterThan(maxNearSpanAngle(uniform), 1.0, "720-point ring should be coarse in this close-up")
-        XCTAssertLessThan(maxNearSpanAngle(adaptive), 0.05, "adaptive chords near the camera must stay short")
-
-        // From far away the tessellation stays light.
-        let far = Ephemeris.orbitPolylineAdaptive(.earth, jd: jd, cameraParentKm: V3(0, 0, 2.45e9),
-                                                  minCount: 256, maxCount: 1600)
-        XCTAssertLessThanOrEqual(far.count, 400)
     }
 }

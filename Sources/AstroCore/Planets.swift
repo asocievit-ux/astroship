@@ -74,10 +74,4 @@ public enum PlanetTheory {
         let (x, y) = Kepler.planePosition(a: el.a, e: el.e, M: rad(el.M))
         return Kepler.toReference(x: x, y: y, argPeri: rad(el.w), node: rad(el.node), incl: rad(el.i)) * Frames.au
     }
-
-    /// Current orbit as a closed polyline (km).
-    public static func orbit(_ p: Planet, jd: Double, count: Int) -> [V3] {
-        let el = elements(p, jd: jd)
-        return OrbitElements(a: el.a, e: el.e, i: el.i, node: el.node, argPeri: el.w, tp: 0).polyline(count: count)
-    }
 }

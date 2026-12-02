@@ -198,8 +198,8 @@ struct SolarImmersiveView: View {
 
     static func orbitRing(_ id: BodyID) -> Entity {
         let parent = Entity()
-        guard case .planet(let p) = Catalog.body(id).orbit else { return parent }
-        let pts = PlanetTheory.orbit(p, jd: AstroTime.j2000, count: 96)
+        guard case .planet = Catalog.body(id).orbit else { return parent }
+        let pts = OrbitPath.polyline(id, jd: AstroTime.j2000, count: 96)
         let bead = MeshResource.generateSphere(radius: 0.004)
         let mat = UnlitMaterial(color: UIColor(white: 0.7, alpha: 0.85))
         for q in pts {

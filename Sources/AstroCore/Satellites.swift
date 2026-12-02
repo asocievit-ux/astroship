@@ -28,12 +28,4 @@ public struct SatelliteElements: Sendable {
         let th = 2 * .pi * (jd - Self.fitEpoch) / periodDays
         return (x0 * cos(th) + y0 * sin(th)) * aKm
     }
-
-    public func polyline(jd: Double, count: Int) -> [V3] {
-        let y = y0
-        return (0..<count).map { k in
-            let th = Double(k) / Double(count) * 2 * .pi
-            return (x0 * cos(th) + y * sin(th)) * aKm
-        }
-    }
 }

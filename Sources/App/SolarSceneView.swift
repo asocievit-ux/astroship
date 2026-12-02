@@ -75,7 +75,6 @@ struct SolarSceneView: UIViewRepresentable {
             let target = startDistance / Double(g.scale)
             let focus = s.focus
             s.distanceKm = min(max(target, ViewerState.minDistance(focus)), ViewerState.maxDistanceKm)
-            s.fly = nil
         }
 
         @objc func tap(_ g: UITapGestureRecognizer) {
@@ -85,15 +84,9 @@ struct SolarSceneView: UIViewRepresentable {
             if model.sleepMessageVisible { model.dismissSleepMessage() }
             if model.showOrbitMenu { model.showOrbitMenu = false; return }
             if model.viewing { model.viewing = false; return }   // viewing mode: a tap only restores the controls
-            guard let v = g.view as? SCNView else { return }
+            guard let v = g.view else { return }
             let p = g.location(in: v)
-            if model.handleTap(at: p) { return }
-            let hits = v.hitTest(p, options: [.searchMode: SCNHitTestSearchMode.closest.rawValue])
-            if let name = hits.first?.node.name, let id = BodyID.allCases.first(where: { $0.key == name }) {
-                model.select(id)
-                return
-            }
-            _ = model.handleOrbitTap(at: p)
+            model.handleTap(at: p)
         }
 
         @objc func doubleTap(_ g: UITapGestureRecognizer) {

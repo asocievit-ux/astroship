@@ -105,16 +105,6 @@ enum Fmt {
         return L("unit.lightHours", number(s / 3600, digits: 2))
     }
 
-    nonisolated(unsafe) private static var cachedDate: DateFormatter?
-    static var dateFormatter: DateFormatter {
-        if let f = cachedDate { return f }
-        let f = DateFormatter()
-        f.locale = AppLanguage.locale
-        f.dateStyle = .medium
-        f.timeStyle = .medium
-        cachedDate = f
-        return f
-    }
     nonisolated(unsafe) private static var cachedDay: DateFormatter?
     nonisolated(unsafe) private static var cachedTime: DateFormatter?
     /// Top bar: date (with year) and time on two short lines so long locales (Hebrew, Russian) fit
@@ -126,7 +116,7 @@ enum Fmt {
         }
         return cachedDay!.string(from: d) + "\n" + cachedTime!.string(from: d)
     }
-    static func resetFormatters() { cachedDate = nil; cachedDay = nil; cachedTime = nil }
+    static func resetFormatters() { cachedDay = nil; cachedTime = nil }
 }
 
 extension View {

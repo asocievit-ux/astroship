@@ -53,13 +53,4 @@ public struct OrbitElements: Sendable {
         let (x, y) = Kepler.planePosition(a: a, e: e, M: M)
         return Kepler.toReference(x: x, y: y, argPeri: rad(argPeri), node: rad(node), incl: rad(i)) * Frames.au
     }
-
-    /// Closed orbit polyline, `count` points uniform in eccentric anomaly (dense near perihelion in angle).
-    public func polyline(count: Int) -> [V3] {
-        (0..<count).map { k in
-            let E = Double(k) / Double(count) * 2 * .pi
-            let x = a * (cos(E) - e), y = a * (1 - e * e).squareRoot() * sin(E)
-            return Kepler.toReference(x: x, y: y, argPeri: rad(argPeri), node: rad(node), incl: rad(i)) * Frames.au
-        }
-    }
 }

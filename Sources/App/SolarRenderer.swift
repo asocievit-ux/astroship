@@ -20,7 +20,6 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
     private var containers: [SCNNode] = []      // per body, positioned
     private var orientNodes: [SCNNode] = []     // per body, rotated
     private var meshNodes: [SCNNode] = []       // per body, scaled mesh
-    private var orbitNodes: [BodyID: SCNNode] = [:]
     private var trailNodes: [BodyID: SCNNode] = [:]
     private struct TrailCache {
         var h: Double
@@ -28,23 +27,28 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         var builtLast = Int.min
         var anchorJD = 0.0
         var color = SIMD3<Float>(1, 1, 1)
+        /// Drawn vertices (scene units, relative to the node), kept for tap picking.
+        var local: [SIMD3<Float>] = []
         init(h: Double) { self.h = h }
     }
     private var trailCache: [BodyID: TrailCache] = [:]
     private var trailHeads: [BodyID: SCNNode] = [:]
-    private var orbitBuiltRel: [BodyID: V3] = [:]
-    private var orbitHeads: [BodyID: SCNNode] = [:]
-    private var headColor: [BodyID: SIMD3<Float>] = [:]
-    private var orbitBuiltAt: [BodyID: Double] = [:]
-    private var orbitCamParent: [BodyID: V3] = [:]
-    private var orbitPtsKm: [BodyID: [V3]] = [:]
-    /// Parent-frame origin (km) subtracted from orbit vertices so near-camera Floats stay small.
-    private var orbitOriginKm: [BodyID: V3] = [:]
-    private let beltBandNode = SCNNode()
+    /// One drawn orbit: the closed osculating ellipse (Double, parent frame) and its Float
+    /// vertices relative to a floating origin — the vertex nearest the camera when built.
+    private struct OrbitLine {
+        let node: SCNNode
+        var ptsKm: [V3] = []
+        var local: [SIMD3<Float>] = []
+        var originKm = V3.zero
+        var originCamKm = 0.0
+        var builtJd = -Double.greatestFiniteMagnitude
+        var detailed = false
+        var color = SIMD3<Float>(1, 1, 1)
+    }
+    private var orbits: [BodyID: OrbitLine] = [:]
     private var appearAt: [BodyID: CFTimeInterval] = [:]
     private static let appearFadeSeconds: CFTimeInterval = 1.5
     private let sunTrailNode = SCNNode()
-    private let motionArrow = SCNNode()
     private let beltNode = SCNNode()
     private var belt: [(a: Float, n: Float, m0: Float, rot: simd_float3x3)] = []
     private var beltBuiltJD = -1.0
@@ -126,8 +130,6 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
 
         buildBelt()
         scene.rootNode.addChildNode(beltNode)
-        scene.rootNode.addChildNode(beltBandNode)
-        beltBandNode.renderingOrder = 4
         scene.rootNode.addChildNode(sunTrailNode)
     }
 
@@ -240,20 +242,6 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         return root
     }
 
-    private func buildMotionArrow() {
-        let shaft = SCNCylinder(radius: 0.02, height: 1)
-        let head = SCNCone(topRadius: 0, bottomRadius: 0.07, height: 0.18)
-        let m = SCNMaterial()
-        m.lightingModel = .constant
-        m.diffuse.contents = UIColor(red: 1, green: 0.8, blue: 0.3, alpha: 1)
-        m.blendMode = .add
-        shaft.firstMaterial = m; head.firstMaterial = m
-        let s = SCNNode(geometry: shaft); s.position = SCNVector3(0, 0.5, 0)
-        let h = SCNNode(geometry: head); h.position = SCNVector3(0, 1.09, 0)
-        motionArrow.addChildNode(s); motionArrow.addChildNode(h)
-        motionArrow.isHidden = true
-    }
-
     private func buildBelt() {
         var rng = SystemRandomNumberGenerator()
         belt.removeAll()
@@ -269,23 +257,8 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             let rx = simd_float3x3(simd_quatf(angle: inc, axis: SIMD3(1, 0, 0)))
             belt.append((a, n, m0, rz * rx))
         }
+        // Particles only: no ring line, with or without orbits.
         beltNode.simdOrientation = Mat3.identity.sceneQuaternion
-        // Faint mean-radius band so the belt still reads as a ring from far away.
-        let nBand = 256
-        let aBand = 2.7 * Frames.au / Self.unitKm
-        var ring: [SIMD3<Float>] = []
-        ring.reserveCapacity(nBand)
-        for i in 0..<nBand {
-            let th = Float(i) / Float(nBand) * 2 * .pi
-            // Ecliptic XY; beltBandNode's sceneQuaternion maps to scene space (same as points).
-            ring.append(SIMD3(cos(th) * Float(aBand), sin(th) * Float(aBand), 0))
-        }
-        let c = SIMD3<Float>(0.55, 0.52, 0.48)
-        beltBandNode.geometry = Geo.lineStrip(ring, colors: Array(repeating: c, count: nBand), closed: true)
-        beltBandNode.simdOrientation = Mat3.identity.sceneQuaternion
-        if let m = beltBandNode.geometry?.firstMaterial {
-            m.transparency = 0.55
-        }
     }
 
     private func updateBelt(jd: Double) {
@@ -311,72 +284,83 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         }
     }
 
-    /// How often to regenerate an orbit from the current ephemeris. Fast time and the Moon
-    /// refresh every frame (or almost); other moons are nearly fixed circles.
-    private func orbitRefreshDays(_ b: Body) -> Double {
-        if abs(state.clock.rate) >= 86_400 { return 0 }
-        if b.id == .moon { return 0.02 }
-        if b.kind == .moon { return 30 }
+    /// How long a drawn ellipse stays valid before the elements are re-read (simulated days).
+    /// The Moon's osculating ellipse changes quickly; Kepler bodies hardly at all.
+    private func orbitMaxAgeDays(_ b: Body) -> Double {
+        if b.id == .moon { return 0.05 }
         if b.kind == .comet { return 0.5 }
-        return 0.05
+        return 1
     }
 
-    /// Rebuild orbit polylines as a single SceneKit line strip per body. Tessellation
-    /// follows the camera (dense near it, coarse far away) but the result is cached
-    /// until the camera or ephemeris has moved enough — not a per-frame ribbon mesh.
-    private func rebuildOrbits(jd: Double, cameraKm: V3, show: Bool) {
-        guard show else { return }
+    /// Draw every visible orbit as one closed line strip (shared material, vertex colours).
+    /// Rebuilt only when the ellipse is stale, the body has moved off vertex 0 by a visible
+    /// amount, or the detail level changes; re-based on a new floating origin when the camera
+    /// has moved away from the old one. No per-frame tessellation.
+    private func updateOrbits(st: EphemerisState, focusKm: V3, cameraKm: V3, options: DisplayOptions,
+                              show: Bool, tap: inout [BodyID: TapLine]) {
+        let jd = st.jd
         for body in Catalog.all where body.kind != .star {
-            let parentKm: V3
-            if let p = body.parent { parentKm = Ephemeris.position(p, jd: jd) } else { parentKm = .zero }
-            let camParent = cameraKm - parentKm
-            if !shouldRebuildOrbit(body, jd: jd, camParent: camParent) { continue }
-            let kind = body.kind
-            let minN = kind == .moon ? 192 : (kind == .comet ? 360 : 256)
-            let maxN = kind == .moon ? 1024 : 3200
-            let pts = Ephemeris.orbitPolylineAdaptive(body.id, jd: jd, cameraParentKm: camParent,
-                                                      minCount: minN, maxCount: maxN)
-            guard let first = pts.first, pts.count >= 3 else { continue }
-            orbitBuiltAt[body.id] = jd
-            orbitBuiltRel[body.id] = first
-            orbitCamParent[body.id] = camParent
-            orbitPtsKm[body.id] = pts
-            // Closest vertex to the camera, in the parent frame. Vertices are stored
-            // relative to this origin so Float32 world positions near the camera stay
-            // precise (Saturn/Neptune close-ups used to jitter or kink).
-            var origin = first
-            var best = length(first - camParent)
-            for p in pts {
-                let d = length(p - camParent)
-                if d < best { best = d; origin = p }
+            let id = body.id
+            let parentKm: V3 = body.parent.map { st[$0] } ?? .zero
+            let bodyRel = st[id] - parentKm
+            var on = show && visible(body, options)
+            if on, body.kind == .moon, body.parent != nil {
+                // Moon orbits only near their planet, so they do not clutter the overview.
+                on = length(cameraKm - parentKm) < length(bodyRel) * 60
             }
-            orbitOriginKm[body.id] = origin
-            let f = pts.map { ($0 - origin).sceneUnits }
-            let c = SIMD3<Float>(Float(body.color.0), Float(body.color.1), Float(body.color.2)) * (body.kind == .moon ? 0.35 : 0.45)
-            let g = Geo.lineStrip(f, colors: Array(repeating: c, count: f.count), closed: true)
-            let node = lineNode(&orbitNodes, body.id, order: 5)
-            node.geometry = g
+            guard on else {
+                orbits[id]?.node.isHidden = true
+                continue
+            }
+            var line = orbits[id] ?? {
+                let n = SCNNode()
+                n.renderingOrder = 5
+                self.scene.rootNode.addChildNode(n)
+                let c = SIMD3<Float>(Float(body.color.0), Float(body.color.1), Float(body.color.2))
+                    * (body.kind == .moon ? 0.35 : 0.45)
+                return OrbitLine(node: n, color: c)
+            }()
+            let camParent = cameraKm - parentKm
+            let camToBody = max(length(camParent - bodyRel), 1)
+            // Dense ring when the camera is near the path, light ring from afar.
+            var nearKm = camToBody
+            if !line.ptsKm.isEmpty {
+                var i = 0
+                while i < line.ptsKm.count {
+                    nearKm = min(nearKm, length(camParent - line.ptsKm[i]))
+                    i += 4
+                }
+            }
+            let detailed = nearKm < 0.3 * max(length(bodyRel), 1)
+            var rebuilt = false
+            if line.ptsKm.isEmpty || abs(jd - line.builtJd) >= orbitMaxAgeDays(body) || detailed != line.detailed
+                || length(bodyRel - line.ptsKm[0]) > 0.004 * camToBody,
+               let el = OrbitPath.ellipse(id, jd: jd) {
+                line.ptsKm = el.points(count: OrbitPath.sampleCount(id, eccentricity: el.e, detailed: detailed))
+                line.builtJd = jd
+                line.detailed = detailed
+                rebuilt = true
+            }
+            guard !line.ptsKm.isEmpty else { continue }
+            if rebuilt || line.local.isEmpty
+                || length(camParent - line.originKm) > 2 * max(line.originCamKm, 1_000) {
+                var origin = line.ptsKm[0], best = length(camParent - origin)
+                for p in line.ptsKm {
+                    let d = length(camParent - p)
+                    if d < best { best = d; origin = p }
+                }
+                line.originKm = origin
+                line.originCamKm = best
+                line.local = line.ptsKm.map { ($0 - origin).sceneUnits }
+                line.node.geometry = Geo.lineStrip(line.local, colors: Array(repeating: line.color, count: line.local.count),
+                                                   closed: true)
+            }
+            // Node origin converted in Double; vertices near the camera are small Floats.
+            line.node.simdPosition = (parentKm + line.originKm - focusKm).sceneUnits
+            line.node.isHidden = false
+            orbits[id] = line
+            tap[id] = TapLine(origin: line.node.simdPosition, points: line.local, closed: true)
         }
-    }
-
-    /// Refresh when simulated time has moved, the camera has moved a meaningful fraction
-    /// of its distance, or the body has walked far enough that the 2-point live head
-    /// would itself become a long straight segment.
-    private func shouldRebuildOrbit(_ body: Body, jd: Double, camParent: V3) -> Bool {
-        guard let builtAt = orbitBuiltAt[body.id] else { return true }
-        if abs(jd - builtAt) >= orbitRefreshDays(body) { return true }
-        if let cam0 = orbitCamParent[body.id] {
-            let move = length(camParent - cam0)
-            if move > max(5e4, length(camParent) * 0.12) { return true }
-        } else {
-            return true
-        }
-        if let built = orbitBuiltRel[body.id] {
-            let now = Ephemeris.relativeToParent(body.id, jd: jd)
-            let camDist = max(length(camParent - now), 1)
-            if length(now - built) > camDist * 0.015 { return true }
-        }
-        return false
     }
 
     /// Near plane: never larger than 4% of the look distance (depth precision), but also
@@ -384,15 +368,6 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
     /// pop in as zNear shrank). Floor keeps a 50 km near plane on close-ups.
     private func depthNear(lookDistance z: Double) -> Double {
         max(1e-5, min(z * 0.04, max(z * 0.0003, 0.05)))
-    }
-
-    private func orbitHead(_ id: BodyID) -> SCNNode {
-        if let n = orbitHeads[id] { return n }
-        let n = SCNNode()
-        n.renderingOrder = 5
-        scene.rootNode.addChildNode(n)
-        orbitHeads[id] = n
-        return n
     }
 
     private func trailHead(_ id: BodyID) -> SCNNode {
@@ -430,7 +405,8 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
     /// - heliocentric sample positions are cached, so only new grid points are computed each frame;
     /// - the strip is rebuilt whenever a grid point is added (every frame at high speed, no round-robin cap);
     /// - a short head segment joins the last grid point to the body's exact position every frame.
-    private func updateTrails(jd: Double, sunRel: SIMD3<Float>, options: DisplayOptions, show: Bool) {
+    private func updateTrails(jd: Double, sunRel: SIMD3<Float>, options: DisplayOptions, show: Bool,
+                              tap: inout [BodyID: TapLine]) {
         let vKmPerDay = GalacticMotion.velocityEcliptic * 86_400
         // Simulated days per display frame: at high speed the grid is coarsened (in powers of two, so
         // it stays stable) to about four new points per frame, but never below 48 points per orbit.
@@ -479,10 +455,12 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
                 cache.builtLast = last
                 cache.anchorJD = jd
                 cache.color = base
+                cache.local = pts
                 trailCache[id] = cache
             }
             // Vertices are relative to the Sun at anchorJD; the Sun has moved since.
             node.simdPosition = sunRel + (vKmPerDay * (cache.anchorJD - jd)).sceneUnits
+            tap[id] = TapLine(origin: node.simdPosition, points: cache.local, closed: false)
             // Head: last grid point -> exact current position (relative to the current Sun).
             let tLast = Double(last) * h
             let pLast = (cache.points[last] ?? Ephemeris.position(id, jd: tLast)) + vKmPerDay * (tLast - jd)
@@ -524,22 +502,8 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         let now = CACurrentMediaTime()
 
         // Focus (floating origin), including a fly-to transition.
-        var focusKm = st[state.focus]
-        var dist = state.distanceKm
-        if let fly = state.fly {
-            let s = min(1, (now - fly.start) / fly.duration)
-            let e = s * s * (3 - 2 * s)
-            let pa = st[fly.from], pb = st[fly.to]
-            focusKm = pa + (pb - pa) * e
-            let gap = length(pb - pa)
-            let bump = log(max(1, gap / max(fly.d0, fly.d1))) * 0.55
-            dist = exp(log(fly.d0) + (log(fly.d1) - log(fly.d0)) * e + bump * sin(.pi * s))
-            if s >= 1 {
-                state.fly = nil
-                state.distanceKm = fly.d1
-                dist = fly.d1
-            }
-        }
+        let focusKm = st[state.focus]
+        let dist = state.distanceKm
 
         // Bodies: place first; visibility / fade runs after zNear is known.
         for body in Catalog.all {
@@ -557,10 +521,7 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         let zNear: Double
         let locked: CameraPose? = {
             if let pose = state.approachPose(now: now) {
-                if state.approachHold == nil, let fly = state.approachFly,
-                   now - fly.start >= fly.duration {
-                    state.finishApproach(pose, at: st)
-                }
+                if state.approachFinished(now: now) { state.finishApproach(pose, at: st) }
                 return pose
             }
             // Continue the arrival pose, locked to the moving body — do not snap to the orbit camera.
@@ -593,7 +554,7 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             camPos = SIMD3<Float>(Float(dir.x * dUnits), Float(dir.y * dUnits), Float(dir.z * dUnits))
             cameraNode.simdPosition = camPos
             cameraNode.simdLook(at: .zero, up: SIMD3<Float>(0, 1, 0), localFront: SIMD3<Float>(0, 0, -1))
-            let focusBody = Catalog.body(state.fly?.to ?? state.focus)
+            let focusBody = Catalog.body(state.focus)
             let surface = max(dUnits - focusBody.radiusKm / Self.unitKm, focusBody.radiusKm / Self.unitKm * 0.05)
             zNear = depthNear(lookDistance: surface)
         }
@@ -630,75 +591,15 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         if mode != lastMode { lastMode = mode; trailCache.removeAll() }
         let camEcl = focusKm + V3(Double(camPos.x), -Double(camPos.z), Double(camPos.y)) * Self.unitKm
         let showOrbits = options.orbits && mode == .heliocentric
-        rebuildOrbits(jd: jd, cameraKm: camEcl, show: showOrbits)
-        var worldOrbits: [BodyID: [SIMD3<Float>]] = [:]
-        for (id, node) in orbitNodes {
-            let body = Catalog.body(id)
-            node.isHidden = !(showOrbits && visible(body, options))
-            if node.isHidden {
-                orbitHeads[id]?.isHidden = true
-                continue
-            }
-            let parentKm: V3 = body.parent.map { st[$0] } ?? .zero
-            let origin = orbitOriginKm[id] ?? .zero
-            // Convert the node origin in double, then add small local vertices in Float.
-            node.simdPosition = (parentKm + origin - focusKm).sceneUnits
-            let parentRel = body.parent.map { containers[$0.rawValue].simdPosition } ?? sunRel
-            if body.kind == .moon, body.parent != nil {
-                // only near the parent, so moon orbits do not clutter the overview
-                let a = length(Ephemeris.relativeToParent(id, jd: jd)) / Self.unitKm
-                node.isHidden = Double(simd_length(parentRel - camPos)) > a * 60
-            }
-            if let pts = orbitPtsKm[id], !node.isHidden {
-                worldOrbits[id] = pts.map { (parentKm + $0 - focusKm).sceneUnits }
-            }
-            // Live head: join the path (built at orbitBuiltAt) to the body's exact
-            // parent-relative position this frame, so the planet cannot sit off the line.
-            // Hide it when that stitch would itself be a long straight chord.
-            let head = orbitHead(id)
-            head.isHidden = node.isHidden
-            if !node.isHidden, let built = orbitBuiltRel[id] {
-                let nowRel = Ephemeris.relativeToParent(id, jd: jd)
-                let dKm = nowRel - built
-                let lenKm = length(dKm)
-                let camDistKm = max(length(parentKm + built - camEcl), 1)
-                if lenKm > 1, lenKm < camDistKm * 0.02 {
-                    let d = dKm.sceneUnits
-                    let len = simd_length(d)
-                    head.simdPosition = (parentKm + built - focusKm).sceneUnits
-                    if len > 1e-8 {
-                        head.simdOrientation = simd_quatf(from: SIMD3<Float>(1, 0, 0), to: d / len)
-                    }
-                    head.simdScale = SIMD3<Float>(repeating: max(len, 1e-8))
-                    if head.geometry == nil {
-                        head.geometry = Geo.lineStrip([.zero, SIMD3<Float>(1, 0, 0)],
-                                                      colors: [SIMD3<Float>(1, 1, 1), SIMD3<Float>(1, 1, 1)], closed: false)
-                        if let m = node.geometry?.firstMaterial { head.geometry?.firstMaterial = m }
-                    }
-                } else {
-                    head.isHidden = true
-                }
-            }
-        }
-        state.orbitWorld = showOrbits ? worldOrbits : [:]
-        updateTrails(jd: jd, sunRel: sunRel, options: options, show: options.trails && mode == .galactic)
-        if mode == .galactic {
-            let v = normalize(Frames.eclToScene * GalacticMotion.velocityEcliptic)
-            motionArrow.simdPosition = sunRel
-            motionArrow.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0),
-                                                     to: SIMD3<Float>(Float(v.x), Float(v.y), Float(v.z)))
-            let s = Float(max(sunDist * 0.18, 2e5))
-            motionArrow.simdScale = SIMD3<Float>(s, s, s)
-        }
-        // Belt stays on at every zoom (it used to be hidden beyond ~40 AU, and far
-        // points shrank to a sub-pixel mist). A faint mean-radius band plus screen-space
-        // points keep it a visible ring from an overview.
+        var tap: [BodyID: TapLine] = [:]
+        updateOrbits(st: st, focusKm: focusKm, cameraKm: camEcl, options: options, show: showOrbits, tap: &tap)
+        updateTrails(jd: jd, sunRel: sunRel, options: options, show: options.trails && mode == .galactic, tap: &tap)
+        state.tapLines = tap
+        // Belt: screen-space particles only (no ring line), at every zoom, orbits on or off.
         let showBelt = options.belt
         beltNode.isHidden = !showBelt
-        beltBandNode.isHidden = !showBelt
         if showBelt {
             beltNode.simdPosition = (st[.sun] - focusKm).sceneUnits
-            beltBandNode.simdPosition = beltNode.simdPosition
             updateBelt(jd: jd)
         }
 
@@ -749,6 +650,25 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         let x = Float(viewSize.width) / 2 + c.x * f / -c.z
         let y = Float(viewSize.height) / 2 - c.y * f / -c.z
         return (CGPoint(x: CGFloat(x), y: CGFloat(y)), -c.z)
+    }
+
+    /// On-screen pieces of a drawn orbit / trail, clipped at the near plane (main thread,
+    /// at tap time). The node origin and the small local vertices are transformed separately
+    /// so near-camera points keep their precision.
+    func screenPieces(_ line: TapLine, viewSize: CGSize) -> [[SIMD2<Double>]] {
+        let inv = cameraNode.simdWorldTransform.inverse
+        let o4 = inv * SIMD4<Float>(line.origin.x, line.origin.y, line.origin.z, 1)
+        let o = SIMD3<Double>(Double(o4.x), Double(o4.y), Double(o4.z))
+        let c0 = inv.columns.0, c1 = inv.columns.1, c2 = inv.columns.2
+        let cam: [SIMD3<Double>] = line.points.map { p in
+            let r = SIMD3<Float>(c0.x, c0.y, c0.z) * p.x + SIMD3<Float>(c1.x, c1.y, c1.z) * p.y
+                + SIMD3<Float>(c2.x, c2.y, c2.z) * p.z
+            return o + SIMD3<Double>(Double(r.x), Double(r.y), Double(r.z))
+        }
+        let f = Double(viewSize.height) / 2 / tan(Double(cameraFovRadians) / 2)
+        let near = max(Double(cameraNode.camera?.zNear ?? 0.01), 1e-6)
+        return OrbitHit.project(cameraSpace: cam, closed: line.closed, near: near, focal: f,
+                                center: SIMD2(Double(viewSize.width) / 2, Double(viewSize.height) / 2))
     }
 
     func containerPosition(_ id: BodyID) -> SIMD3<Float> { containers[id.rawValue].simdPosition }

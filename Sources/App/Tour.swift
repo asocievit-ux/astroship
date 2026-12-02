@@ -12,8 +12,9 @@ import AstroCore
 /// Stops start on the sunlit side (~30° phase). A moon is framed with its parent planet visible
 /// behind it, leaning toward the Sun as far as that composition allows.
 ///
-/// Between stops the camera flies a short, fast straight line (1 s ease-in, a brief cruise, 1 s ease-out)
-/// aimed at the destination body's predicted arrival pose. At every stop the camera keeps
+/// Between stops the camera flies exactly like a body-picker flight (`TourFlight.plan` /
+/// `TourFlight.pose`: straight line to the predicted arrival pose, 1 s ease-in, 1.5–5 s cruise,
+/// 2.5 s ease-out). Each stop frames the whole body (Saturn with its rings) on its sunlit side. At every stop the camera keeps
 /// moving — a slow orbit and slight dolly around the centred body — so the view is never frozen.
 enum TourStop: Equatable {
     case body(BodyID)
@@ -38,14 +39,13 @@ enum TourStop: Equatable {
 
     var focus: BodyID { if case .body(let id) = self { return id }; return .sun }
 
-    /// Camera distance at arrival; the camera then eases in to `closeFactor` of it.
-    var distanceKm: Double {
+    /// Camera distance at arrival: the whole body fits on screen (see `ScenicFraming.tourStopFill`).
+    func distanceKm(aspect: Double) -> Double {
         switch self {
         case .belt: return 1.9e9
-        case .body(let id): return ViewerState.defaultDistance(id) * 1.7
+        case .body(let id): return ScenicFraming.tourStopDistance(id, aspect: aspect)
         }
     }
-    var closeFactor: Double { self == .belt ? 0.8 : 0.62 }
 }
 
 /// One leg of the tour: a cinematic framing, or a planet/moon/dwarf stop.
@@ -75,16 +75,13 @@ final class TourDirector {
     private(set) var course: [TourLeg] = []
     private var stopStart: CFTimeInterval = 0
     private var yaw0 = 0.0
-    private var flyFrom: CameraPose?
-    private var flyTo: CameraPose?
+    /// The flight in progress (same plan type as a picker flight).
+    private var flight: TourFlight.Plan?
     private var flyStart: CFTimeInterval = 0
-    private var flyDuration: CFTimeInterval = 0
-    private var flyArrivalJd: Double = 0
 
     init(model: AppModel) { self.model = model }
 
     var running: Bool { timer != nil }
-    var currentIndex: Int { index }
 
     /// When true, the current fly is held at `debugFlyHold` (for mid-flight screenshots).
     var debugFlyHold: Double?
@@ -110,8 +107,7 @@ final class TourDirector {
     func stop() {
         timer?.invalidate()
         timer = nil
-        flyFrom = nil
-        flyTo = nil
+        flight = nil
         debugFlyHold = nil
         model?.viewer.customPose = nil
         model?.viewer.scenicShot = nil
@@ -131,12 +127,13 @@ final class TourDirector {
         index = 1
         stopStart = CACurrentMediaTime()
         let st = Ephemeris.state(jd: model.viewer.clock.jd)
-        flyFrom = pose(from, state: st, drift: 0)
-        flyTo = pose(to, state: st, drift: 0)
+        let a = pose(from, state: st, drift: 0), b = pose(to, state: st, drift: 0)
+        let plan = TourFlight.Plan(from: a, to: b, duration: TourFlight.duration(from: a, to: b),
+                                   arrivalJd: model.viewer.clock.jd)
+        flight = plan
         flyStart = CACurrentMediaTime()
-        flyDuration = TourFlight.duration(from: flyFrom!, to: flyTo!)
         debugFlyHold = min(max(progress, 0), 0.99)
-        apply(TourFlight.interpolate(from: flyFrom!, to: flyTo!, t: debugFlyHold!, duration: flyDuration), focus: to.focus)
+        apply(TourFlight.pose(from: a, to: b, t: debugFlyHold!, duration: plan.duration), focus: to.focus)
         let t = Timer(timeInterval: 1.0 / 30, repeats: true) { _ in
             Task { @MainActor [weak self] in self?.tick() }
         }
@@ -151,29 +148,21 @@ final class TourDirector {
         // flight itself already shows the destination world (no snap mid-flight).
         applyAtmosphere(for: leg)
         let st = Ephemeris.state(jd: model.viewer.clock.jd)
-        let dest = pose(leg, state: st, drift: 0)
         if flying, let current = from ?? currentPose(state: st) {
             model.hideArrivalName()
-            // Aim at the pose the body will have at arrival so the path stays a
-            // straight line (chasing the live ephemeris mid-flight would curve it).
-            var dest = dest
-            var duration = TourFlight.duration(from: current, to: dest)
-            var arrivalJd = model.viewer.clock.jd + duration * model.viewer.clock.rate / 86_400
-            dest = pose(leg, state: Ephemeris.state(jd: arrivalJd), drift: 0)
-            duration = TourFlight.duration(from: current, to: dest)
-            arrivalJd = model.viewer.clock.jd + duration * model.viewer.clock.rate / 86_400
-            dest = pose(leg, state: Ephemeris.state(jd: arrivalJd), drift: 0)
-            flyFrom = current
-            flyTo = dest
-            flyArrivalJd = arrivalJd
+            // The same planner as a picker flight: aim at the pose the body will have at
+            // arrival, so the path is one straight line.
+            let plan = TourFlight.plan(from: current, jd: model.viewer.clock.jd,
+                                       daysPerSecond: model.viewer.clock.rate / 86_400) { jd in
+                self.pose(leg, state: Ephemeris.state(jd: jd), drift: 0)
+            }
+            flight = plan
             flyStart = CACurrentMediaTime()
-            flyDuration = duration
             // First frame is the current pose (u = 0); never jump to the destination.
-            apply(TourFlight.interpolate(from: current, to: dest, t: 0, duration: flyDuration),
-                  focus: model.viewer.focus)
+            apply(current, focus: model.viewer.focus)
         } else {
-            flyFrom = nil
-            flyTo = nil
+            flight = nil
+            let dest = pose(leg, state: st, drift: 0)
             if case .scenic(let shot) = leg {
                 applyScenic(shot, drift: 0)
             } else {
@@ -207,18 +196,14 @@ final class TourDirector {
         let st = Ephemeris.state(jd: model.viewer.clock.jd)
         let leg = course[index]
 
-        if let hold = debugFlyHold, let a = flyFrom, let b = flyTo {
-            apply(TourFlight.interpolate(from: a, to: b, t: hold, duration: flyDuration), focus: leg.focus)
-            return
-        }
-
-        if let a = flyFrom {
-            // Keep the predicted arrival pose; do not chase the live body (that curves the path).
-            let b = flyTo ?? pose(leg, state: Ephemeris.state(jd: flyArrivalJd), drift: 0)
-            var u = (now - flyStart) / max(flyDuration, 0.1)
+        if let plan = flight {
+            if let hold = debugFlyHold {
+                apply(TourFlight.pose(from: plan.from, to: plan.to, t: hold, duration: plan.duration), focus: leg.focus)
+                return
+            }
+            let u = (now - flyStart) / max(plan.duration, 0.1)
             if u >= 1 {
-                flyFrom = nil
-                flyTo = nil
+                flight = nil
                 // Arriving pose is settled(t: 0) == live dest; seed yaw/pitch without dropping
                 // the locked pose, so the next frame cannot snap onto the orbit camera.
                 let arrived = settledPose(leg, state: st, t: 0)
@@ -226,10 +211,10 @@ final class TourDirector {
                 if case .stop = leg { seedOrbit(arrived, focus: leg.focus, keepLockedPose: true) }
                 if case .scenic(let shot) = leg { applyScenic(shot, drift: 0) }
                 yaw0 = model.viewer.yaw
-                stopStart = now   // hold starts on arrival, not when the fly began
+                stopStart = now   // the 22 s stay starts on arrival, not when the flight began
                 model.showArrivalName(for: leg.focus)
             } else {
-                apply(TourFlight.interpolate(from: a, to: b, t: u, duration: flyDuration), focus: leg.focus)
+                apply(TourFlight.pose(from: plan.from, to: plan.to, t: u, duration: plan.duration), focus: leg.focus)
             }
         } else {
             // Settled: keep moving for the whole stop (constant-rate orbit + slight dolly),
@@ -311,14 +296,16 @@ final class TourDirector {
     private func bodyArrivalPose(_ s: TourStop, state: EphemerisState) -> CameraPose {
         if s == .belt {
             let p = state[.sun]
-            let dist = s.distanceKm
+            let dist = s.distanceKm(aspect: 1)
             let pole = V3(0, 0, 1)
             let face = normalize(V3(1, 0.2, 0.4))
             let right = normalize(cross(face, pole))
             let up = normalize(cross(right, face))
             return CameraPose(position: p + face * dist, lookAt: p, up: up)
         }
-        return ScenicFraming.tourStopPose(id: s.focus, state: state, distanceKm: s.distanceKm)
+        let size = model?.viewer.viewSize ?? CGSize(width: 9, height: 19.5)
+        let aspect = Double(max(size.width, 1) / max(size.height, 1))
+        return ScenicFraming.tourStopPose(id: s.focus, state: state, distanceKm: s.distanceKm(aspect: aspect))
     }
 
     private func currentPose(state: EphemerisState) -> CameraPose? {
@@ -347,7 +334,6 @@ final class TourDirector {
         guard let model else { return }
         model.viewer.focus = focus
         model.focus = focus
-        model.viewer.fly = nil
         model.viewer.approachFly = nil
         model.viewer.scenicShot = nil
         model.viewer.scenicDrift = 0
@@ -362,7 +348,6 @@ final class TourDirector {
         guard let model else { return }
         model.viewer.focus = ScenicFraming.focus(of: shot)
         model.focus = model.viewer.focus
-        model.viewer.fly = nil
         model.viewer.approachFly = nil
         model.viewer.customPose = nil
         model.viewer.scenicShot = shot
@@ -383,7 +368,6 @@ final class TourDirector {
             model.viewer.pitch = asin(max(-1, min(1, scene.y / d)))
             model.viewer.yaw = atan2(scene.x, scene.z)
         }
-        model.viewer.fly = nil
         model.viewer.approachFly = nil
         if !keepLockedPose {
             model.viewer.customPose = nil

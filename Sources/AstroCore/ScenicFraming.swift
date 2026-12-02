@@ -45,9 +45,6 @@ public enum ScenicFraming {
         .jupiter, .uranus, .pluto, .titan, .greyMoon
     ]
 
-    /// Legacy name used by older call sites; same as `tourShots`.
-    public static var tourOpening: [ScenicShot] { tourShots }
-
     /// Same framing as `pose`, but the look-at is snapped to the focused body so the view centre
     /// is always a planet, moon, or dwarf.
     public static func tourPose(_ shot: ScenicShot, state: EphemerisState, drift: Double = 0) -> CameraPose {
@@ -97,13 +94,40 @@ public enum ScenicFraming {
     /// (~30%; Saturn's rings then span roughly two-thirds).
     public static let pickerArrivalFill = 0.30
 
-    /// Quarter-phase for a picker arrival on a planet: terminator vertical, lit side on the right.
-    public static let pickerPhaseAngle = rad(90)
+    /// Sun–planet–camera angle for a picker arrival: the camera sits on the sunlit side, so
+    /// the bright face fills the view with a thin shadow along the left limb for depth.
+    public static let pickerPhaseAngle = rad(35)
 
     public static func distanceForWidthFill(radiusKm: Double, fill: Double, aspect: Double = portraitAspect) -> Double {
         let fovX = 2 * atan(tan(fovY / 2) * max(aspect, 0.05))
         let half = max(fovX * fill / 2, 1e-4)
         return radiusKm / tan(half)
+    }
+
+    /// Distance at which a sphere of `radiusKm` fills `fill` of the smaller screen dimension,
+    /// so the whole body (with Saturn's rings when `radiusKm` includes them) stays in view.
+    public static func distanceToFit(radiusKm: Double, fill: Double, aspect: Double = portraitAspect) -> Double {
+        let halfY = fovY / 2
+        let halfX = atan(tan(halfY) * max(aspect, 0.05))
+        let half = max(min(halfX, halfY) * fill, 1e-4)
+        return radiusKm / sin(half)
+    }
+
+    /// Radius that must fit on screen: the globe, or Saturn's ring system.
+    public static func visualRadiusKm(_ id: BodyID) -> Double {
+        let b = Catalog.body(id)
+        let globe = b.radiusKm * max(b.shape.x, b.shape.y, b.shape.z, 1)
+        return id == .saturn ? max(globe, saturnRingOuterKm) : globe
+    }
+
+    public static let saturnRingOuterKm = 140_220.0
+
+    /// Tour stops show the whole body: it fills ~55% of the smaller screen dimension on
+    /// arrival (~62% after the slow dolly-in), never cropped.
+    public static let tourStopFill = 0.55
+
+    public static func tourStopDistance(_ id: BodyID, aspect: Double = portraitAspect) -> Double {
+        distanceToFit(radiusKm: visualRadiusKm(id), fill: tourStopFill, aspect: aspect)
     }
 
     /// Preferred Sun–body–camera phase for a tour stop (partial terminator, still dayside).
@@ -197,13 +221,10 @@ public enum ScenicFraming {
         return CameraPose(position: m + face * distanceKm, lookAt: m, up: camUp)
     }
 
-    /// Picker arrival pose. Planets and dwarfs: half-lit (~90° phase), terminator vertical
-    /// through the centre, lit side on the right, globe ~30% of the width. Moons: parent
-    /// planet in the background, reasonably lit (same as a tour stop). The flight itself
-    /// is a straight line from the current camera to this pose.
-    public static func pickerArrivalPose(id: BodyID, state: EphemerisState, distanceKm: Double,
-                                        fromCamera: V3, fromUp: V3) -> CameraPose {
-        _ = fromCamera; _ = fromUp
+    /// Picker arrival pose. Planets and dwarfs: seen from the sunlit side (~35° phase) so the
+    /// bright face is in view, globe ~30% of the width. Moons: parent planet in the background,
+    /// reasonably lit (same as a tour stop). The flight itself is a straight line to this pose.
+    public static func pickerArrivalPose(id: BodyID, state: EphemerisState, distanceKm: Double) -> CameraPose {
         let body = Catalog.body(id)
         if body.kind == .moon, let parent = body.parent, parent != .sun {
             return tourStopPose(id: id, state: state, distanceKm: distanceKm)
@@ -214,17 +235,20 @@ public enum ScenicFraming {
         return pickerPlanetPose(focus: state[id], sun: state[.sun], distanceKm: distanceKm)
     }
 
-    /// Half-lit planet: camera 90° from the Sun so the terminator is a vertical midline
-    /// and the dayside sits on the right.
-    public static func pickerPlanetPose(focus: V3, sun: V3, distanceKm: Double) -> CameraPose {
+    /// Sunlit planet: the camera is `phase` away from the Sun direction, swung sideways in the
+    /// plane that keeps the terminator vertical, so the lit face looks at the camera and the
+    /// small shadowed crescent sits on the left limb.
+    public static func pickerPlanetPose(focus: V3, sun: V3, distanceKm: Double,
+                                        phase: Double = pickerPhaseAngle) -> CameraPose {
         let toSun = length(sun - focus) > 1 ? normalize(sun - focus) : V3(1, 0, 0)
         var hint = V3(0, 0, 1)
         if abs(dot(hint, toSun)) > 0.95 { hint = V3(1, 0, 0) }
-        var face = cross(toSun, hint)
-        if length(face) < 1e-8 { face = V3(1, 0, 0) }
-        face = normalize(face)
-        // Up is the hint projected perpendicular to the Sun, so the terminator is vertical
-        // even when the body sits well off the ecliptic (Haumea, Makemake).
+        var side = cross(toSun, hint)
+        if length(side) < 1e-8 { side = V3(1, 0, 0) }
+        side = normalize(side)
+        let face = normalize(toSun * cos(phase) + side * sin(phase))
+        // Up is perpendicular to both the view and the Sun direction: the terminator stays
+        // vertical even when the body sits well off the ecliptic (Haumea, Makemake).
         var camUp = cross(face, toSun)
         if length(camUp) < 1e-8 { camUp = hint }
         camUp = normalize(camUp)
@@ -236,20 +260,6 @@ public enum ScenicFraming {
         let r = Catalog.body(id).radiusKm
         let d = distanceForWidthFill(radiusKm: r, fill: 0.40)
         return tourStopPose(id: id, state: state, distanceKm: d)
-    }
-
-    /// Sunward three-quarter view used as the destination of a body-picker flight.
-    public static func arrivalPose(focus: V3, sun: V3, distanceKm: Double) -> CameraPose {
-        let toSun = length(sun - focus) > 1 ? normalize(sun - focus) : V3(1, 0, 0)
-        let pole = V3(0, 0, 1)
-        var right = cross(toSun, pole)
-        if length(right) < 1e-8 { right = V3(1, 0, 0) }
-        right = normalize(right)
-        let up = normalize(cross(right, toSun))
-        // Dayside three-quarter, modestly above the ecliptic so Saturn's rings open
-        // as a wide ellipse (not a face-on disc) and the globe is sunlit.
-        let face = normalize(toSun * 0.55 + right * 0.72 + up * 0.32)
-        return CameraPose(position: focus + face * distanceKm, lookAt: focus, up: up)
     }
 
     enum Terminator { case left, right, slightRight, full }

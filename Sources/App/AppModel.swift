@@ -149,13 +149,7 @@ final class AppModel: ObservableObject {
     }
 
     static let openingRate = 2_629_800.0          // 1 month per second
-    static let openingDistanceKm = ScenicFraming.helixOpeningDistanceKm         // about 16 AU
 
-    /// The user's reference framing (v3): camera ~16 deg above the ecliptic, in the vertical plane that
-    /// holds the Sun's galactic velocity and behind it, so with the ecliptic-north "up" the motion points
-    /// straight up the screen and the helix trails stream down from the Sun; the asteroid belt is a wide,
-    /// nearly edge-on ellipse. The Sun is the focus (floating origin), so the camera keeps homing on it.
-    static func openingAngles() -> (Double, Double) { ScenicFraming.helixOpeningAngles() }
 
     /// First install: the galactic overview (month-per-second). Later launches: a random scenic
     /// composition at real time (1×, LIVE, current date), never repeating the last one.
@@ -209,7 +203,6 @@ final class AppModel: ObservableObject {
         viewer.scenicDrift = 0
         viewer.scenicCenterOnBody = false
         viewer.customPose = nil
-        viewer.fly = nil
         viewer.approachFly = nil
         viewer.clearFollowLock()
     }
@@ -232,38 +225,52 @@ final class AppModel: ObservableObject {
         viewer.tourPerformance = tour
     }
 
-    /// Tap on the 3D view: nearest body within a generous hit area. Returns false if nothing is near.
+    /// Tap on the 3D view: a body, or a drawn orbit / helix trail, flies there with the
+    /// same flight as the body list. Returns false if nothing is near.
+    ///
+    /// Build 38 fix (orbit taps did nothing): the old path let the focused body's large hit
+    /// zone swallow taps on nearby orbit lines, dropped every line vertex behind the camera
+    /// (so a close-up orbit running past the camera had no hittable piece), ignored helix
+    /// trails, and re-selecting the focused body after zooming away was a silent no-op.
     @discardableResult
     func handleTap(at p: CGPoint) -> Bool {
-        guard let id = TapPicker.pick(at: p, markers: viewer.markers, focus: viewer.focus) else { return false }
+        guard let id = tapTarget(at: p) else { return false }
         select(id)
         return true
     }
 
-    /// When solar-orbit lines are visible, a generous tap near a projected polyline
-    /// flies to that body (same picker flight). Body taps must be tried first.
-    @discardableResult
-    func handleOrbitTap(at p: CGPoint) -> Bool {
-        guard options.orbits, mode == .heliocentric, !touring else { return false }
-        let size = viewer.viewSize
-        var pieces: [BodyID: [[SIMD2<Double>]]] = [:]
-        for (id, pts) in viewer.orbitWorld {
-            var segs: [[SIMD2<Double>]] = []
-            var cur: [SIMD2<Double>] = []
-            for pt in pts {
-                if let (sp, _) = renderer.project(pt, viewSize: size) {
-                    cur.append(SIMD2(Double(sp.x), Double(sp.y)))
-                } else if !cur.isEmpty {
-                    segs.append(cur)
-                    cur = []
+    func tapTarget(at p: CGPoint) -> BodyID? {
+        let body = TapPicker.pickScored(at: p, markers: viewer.markers, focus: viewer.focus)
+        if let body, body.direct { return body.id }
+        var lineId: BodyID?
+        var lineD = OrbitHit.slop
+        if !touring {
+            let tap = SIMD2(Double(p.x), Double(p.y))
+            let size = viewer.viewSize
+            for (id, line) in viewer.tapLines {
+                for piece in renderer.screenPieces(line, viewSize: size) {
+                    let d = OrbitHit.distance(tap: tap, polyline: piece)
+                    if d < lineD { lineD = d; lineId = id }
                 }
             }
-            if !cur.isEmpty { segs.append(cur) }
-            if !segs.isEmpty { pieces[id] = segs }
         }
-        guard let id = OrbitHit.nearest(tap: SIMD2(Double(p.x), Double(p.y)), pieces: pieces) else { return false }
-        select(id)
-        return true
+        if let lineId {
+            if let body, body.id != viewer.focus, Double(body.score) < lineD { return body.id }
+            return lineId
+        }
+        return body?.id
+    }
+
+    /// Screenshots: a point on the middle of the longest visible piece of `id`'s line.
+    private func screenPointOnLine(_ id: BodyID) -> CGPoint? {
+        guard let line = viewer.tapLines[id] else { return nil }
+        let size = viewer.viewSize
+        let inside = renderer.screenPieces(line, viewSize: size).flatMap { $0 }.filter {
+            $0.x > 40 && $0.x < Double(size.width) - 40 && $0.y > 120 && $0.y < Double(size.height) - 160
+        }
+        guard !inside.isEmpty else { return nil }
+        let q = inside[inside.count / 2]
+        return CGPoint(x: q.x, y: q.y)
     }
 
     func noteInteraction() { interacted = true }
@@ -371,7 +378,6 @@ final class AppModel: ObservableObject {
         mode = .heliocentric
         if !options.belt { options.belt = true }
         options.orbits = false
-        viewer.fly = nil
         viewer.focus = .saturn
         focus = .saturn
         viewer.sleepFraming = true
@@ -433,7 +439,6 @@ final class AppModel: ObservableObject {
             viewer.pitch = asin(max(-1, min(1, rel.y / d)))
             viewer.yaw = atan2(rel.x, rel.z)
         }
-        viewer.fly = nil
         viewer.approachFly = nil
         viewer.clearFollowLock()
     }
@@ -451,7 +456,6 @@ final class AppModel: ObservableObject {
             viewer.pitch = asin(max(-1, min(1, rel.y / d)))
             viewer.yaw = atan2(rel.x, rel.z)
         }
-        viewer.fly = nil
         viewer.approachFly = nil
         viewer.clearFollowLock()
         viewer.sleepFraming = false
@@ -798,8 +802,7 @@ final class AppModel: ObservableObject {
             options.trails = false
             let st = Ephemeris.state(jd: viewer.clock.jd)
             let d = ViewerState.arrivalDistance(.saturn, viewSize: viewer.viewSize)
-            let pose = ScenicFraming.pickerArrivalPose(id: .saturn, state: st, distanceKm: d,
-                                                       fromCamera: st[.sun], fromUp: V3(0, 0, 1))
+            let pose = ScenicFraming.pickerArrivalPose(id: .saturn, state: st, distanceKm: d)
             seedOrbit(from: pose, focus: .saturn)
             setRate(1)
             showArrivalName(for: .saturn, hold: true)
@@ -812,6 +815,27 @@ final class AppModel: ObservableObject {
         case "immersive":
             immersiveShot = true
             applyOpeningView()
+            return
+        case "orbittap", "orbittapback":
+            // Solar orbits on; after 1.5 s tap a point on an orbit line (not on the body):
+            // Neptune's orbit from the overview, or Saturn's own orbit after zooming away
+            // from Saturn. The screenshot (~11 s) shows the arrival.
+            viewing = false
+            showInfo = false
+            setOrbitDisplay(.solar)
+            mode = .heliocentric
+            viewer.mode = .heliocentric
+            let back = name == "orbittapback"
+            let target: BodyID = back ? .saturn : .neptune
+            viewer.focus = back ? .saturn : .sun; focus = viewer.focus
+            viewer.distanceKm = back ? 6.0e8 : 7.0e9
+            viewer.yaw = 0.45
+            viewer.pitch = back ? 0.5 : 0.72
+            setRate(1)
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                if let p = screenPointOnLine(target) { handleTap(at: p) }
+            }
             return
         case "tap":
             // Inner solar system; after 3 s simulate a tap 18 pt away from Mars (no marker on screen).
@@ -987,8 +1011,7 @@ final class AppModel: ObservableObject {
             options.trails = false
             let st = Ephemeris.state(jd: viewer.clock.jd)
             let d = ViewerState.arrivalDistance(.saturn, viewSize: viewer.viewSize)
-            let pose = ScenicFraming.pickerArrivalPose(id: .saturn, state: st, distanceKm: d,
-                                                       fromCamera: st[.sun], fromUp: V3(0, 0, 1))
+            let pose = ScenicFraming.pickerArrivalPose(id: .saturn, state: st, distanceKm: d)
             seedOrbit(from: pose, focus: .saturn)
             setRate(1)
             return

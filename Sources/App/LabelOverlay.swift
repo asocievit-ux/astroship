@@ -64,25 +64,32 @@ enum TapPicker {
     static let slop: CGFloat = 44
 
     static func pick(at p: CGPoint, markers: [ScreenMarker], focus: BodyID) -> BodyID? {
-        var best: (BodyID, CGFloat)?
+        pickScored(at: p, markers: markers, focus: focus)?.id
+    }
+
+    /// Best body under the finger: its id, its score (distance past the disc edge plus a
+    /// small priority penalty, in points) and whether the tap is directly on the disc.
+    static func pickScored(at p: CGPoint, markers: [ScreenMarker], focus: BodyID)
+        -> (id: BodyID, score: CGFloat, direct: Bool)? {
+        var best: (id: BodyID, score: CGFloat, direct: Bool)?
         for m in markers {
             let d = hypot(m.point.x - p.x, m.point.y - p.y)
             let edge = max(0, d - m.radius)
             guard edge < slop else { continue }
             // Prefer the big, important bodies when several hit areas overlap.
-            let b = Catalog.body(m.id)
             var penalty: CGFloat
-            switch b.kind {
+            switch Catalog.body(m.id).kind {
             case .star, .planet: penalty = 0
             case .dwarf: penalty = 4
             case .comet: penalty = 6
             case .moon: penalty = 8
             }
             if m.id == focus { penalty += 2 }   // tapping near the focused body usually means "something else"
-            if d <= m.radius { penalty = -1 }   // directly on a visible disc always wins
+            let direct = d <= m.radius
+            if direct { penalty = -1 }          // directly on a visible disc always wins
             let score = edge + penalty
-            if score < (best?.1 ?? .infinity) { best = (m.id, score) }
+            if score < (best?.score ?? .infinity) { best = (m.id, score, direct) }
         }
-        return best?.0
+        return best
     }
 }

@@ -1,108 +1,101 @@
 import Foundation
 import simd
 
-/// Interpolation for a camera flight to a body (tour and picker).
+/// The one camera flight used everywhere a body is flown to: the body picker, an orbit tap,
+/// and every tour leg. Same code, same timing.
 ///
-/// The path is a straight line between the departure pose and the predicted arrival pose.
-/// A 1 s ease-in and 1 s ease-out (tour) frame a short, fast cruise; picker flights keep
-/// a 2.5 s ease-out. No arcs, pull-backs or swing-arounds.
+/// The path is a straight line from the departure pose to the destination's predicted
+/// arrival pose (the shortest way; no arcs, pull-backs or jumps). Speed eases in over 1 s,
+/// cruises at constant speed for 1.5–5 s (longer for longer hops), and eases out over 2.5 s.
 public enum TourFlight {
-    /// Historic shared ease length (equals `easeInSeconds`). Prefer the specific constants.
-    public static let easeSeconds = 1.0
     public static let easeInSeconds = 1.0
-    /// Tour arrival deceleration: only the last 1 s is slowed.
-    public static let easeOutSeconds = 1.0
-    /// Body-picker arrival deceleration (unchanged).
-    public static let pickerEaseOutSeconds = 2.5
+    public static let easeOutSeconds = 2.5
 
-    /// Tour mid-flight: short and fast, so only the 1 s ease-in and 1 s ease-out feel slow.
-    public static func tourCruiseTime(from: CameraPose, to: CameraPose) -> Double {
-        let gap = length(from.position - to.position)
-        return min(1.2, max(0.35, 0.35 + 0.50 * log10(max(gap, 1e4) / 1e5)))
-    }
-
-    /// Picker mid-flight cruise (unchanged from earlier builds).
+    /// Constant-speed middle of the flight, 1.5–5 s depending on the distance flown.
     public static func cruiseTime(from: CameraPose, to: CameraPose) -> Double {
         let gap = length(from.position - to.position)
         return min(5.0, max(1.5, 1.5 + 1.15 * log10(max(gap, 1e4) / 1e5)))
     }
 
     public static func duration(from: CameraPose, to: CameraPose) -> Double {
-        easeInSeconds + easeOutSeconds + tourCruiseTime(from: from, to: to)
+        easeInSeconds + cruiseTime(from: from, to: to) + easeOutSeconds
     }
 
-    /// Picker flights: picker cruise, 1 s ease-in, 2.5 s ease-out (unchanged).
-    public static func approachDuration(from: CameraPose, to: CameraPose) -> Double {
-        easeInSeconds + pickerEaseOutSeconds + cruiseTime(from: from, to: to)
+    /// A planned flight: the destination pose at the predicted arrival date.
+    public struct Plan: Equatable, Sendable {
+        public var from: CameraPose
+        public var to: CameraPose
+        public var duration: Double
+        public var arrivalJd: Double
+
+        public init(from: CameraPose, to: CameraPose, duration: Double, arrivalJd: Double) {
+            self.from = from; self.to = to; self.duration = duration; self.arrivalJd = arrivalJd
+        }
+    }
+
+    /// Plan a flight that leaves `from` now (`jd`) while simulated time runs at `daysPerSecond`.
+    /// The destination is evaluated at the arrival date, so the camera flies a straight line
+    /// to where the body will be instead of chasing it (which would curve the path).
+    public static func plan(from: CameraPose, jd: Double, daysPerSecond: Double,
+                            arrival: (Double) -> CameraPose) -> Plan {
+        var to = arrival(jd)
+        var T = duration(from: from, to: to)
+        for _ in 0..<2 {
+            to = arrival(jd + T * daysPerSecond)
+            T = duration(from: from, to: to)
+        }
+        let arrivalJd = jd + T * daysPerSecond
+        return Plan(from: from, to: arrival(arrivalJd), duration: T, arrivalJd: arrivalJd)
     }
 
     /// Peak path speed (ds/dt in 1/s) during the constant-speed cruise.
-    public static func cruisePathSpeed(duration: Double,
-                                       easeIn: Double = easeInSeconds,
-                                       easeOut: Double = easeOutSeconds) -> Double {
+    public static func cruisePathSpeed(duration: Double) -> Double {
+        let (te, tc, tl) = phases(duration)
+        return 1 / max(te * 0.5 + tc + tl * 0.5, 1e-6)
+    }
+
+    private static func phases(_ duration: Double) -> (Double, Double, Double) {
         let T = max(duration, 1e-6)
-        let te = min(easeIn, T * 0.5)
-        let tl = min(easeOut, max(0, T - te))
-        let tc = max(0, T - te - tl)
-        let denom = te * 0.5 + tc + tl * 0.5
-        return 1 / max(denom, 1e-6)
+        let te = min(easeInSeconds, T * 0.5)
+        let tl = min(easeOutSeconds, max(0, T - te))
+        return (te, max(0, T - te - tl), tl)
     }
 
     /// Path parameter in [0, 1] for progress `t` (0...1) of a flight lasting `duration` seconds.
-    /// Smoothstep speed ramps give a zero first derivative at both ends and a C1 match
-    /// to the constant cruise speed.
-    public static func pathU(_ t: Double, duration: Double,
-                             easeIn: Double = easeInSeconds,
-                             easeOut: Double = easeOutSeconds) -> Double {
+    /// The speed ramps are smooth (zero speed at both ends) and meet the cruise speed with
+    /// matching slope.
+    public static func pathU(_ t: Double, duration: Double) -> Double {
         let u = min(max(t, 0), 1)
         if u <= 0 { return 0 }
         if u >= 1 { return 1 }
-        let T = max(duration, 1e-6)
-        let te = min(easeIn, T * 0.5)
-        let tl = min(easeOut, max(0, T - te))
-        let tc = max(0, T - te - tl)
-        let denom = te * 0.5 + tc + tl * 0.5
-        let vc = 1 / max(denom, 1e-6)
-        let time = u * T
+        let (te, tc, tl) = phases(duration)
+        let vc = 1 / max(te * 0.5 + tc + tl * 0.5, 1e-6)
+        let time = u * max(duration, 1e-6)
         if time < te {
             let tau = time / te
             return vc * te * (tau * tau * tau - 0.5 * tau * tau * tau * tau)
         }
         let sIn = vc * te * 0.5
-        if time <= te + tc {
-            return sIn + vc * (time - te)
-        }
-        let sCruise = vc * tc
+        if time <= te + tc { return sIn + vc * (time - te) }
         let tauOut = (time - (te + tc)) / max(tl, 1e-6)
         let ds = vc * tl * (tauOut - tauOut * tauOut * tauOut + 0.5 * tauOut * tauOut * tauOut * tauOut)
-        return min(1, sIn + sCruise + ds)
+        return min(1, sIn + vc * tc + ds)
     }
 
-    /// Straight-line picker flight (1 s ease-in, 2.5 s ease-out).
-    public static func approach(from: CameraPose, to: CameraPose, t: Double,
-                                duration: Double? = nil) -> CameraPose {
-        let T = duration ?? approachDuration(from: from, to: to)
-        return interpolate(from: from, to: to, t: t, duration: T,
-                           easeIn: easeInSeconds, easeOut: pickerEaseOutSeconds)
-    }
-
-    public static func interpolate(from: CameraPose, to: CameraPose, t: Double,
-                                   duration: Double? = nil,
-                                   easeIn: Double = easeInSeconds,
-                                   easeOut: Double = easeOutSeconds) -> CameraPose {
+    /// Camera pose at progress `t` (0...1). Position moves on the straight segment; the look
+    /// direction and up finish turning when the ease-out starts and then hold, so a moon's
+    /// parent stays framed on the final approach without an orientation jerk.
+    public static func pose(from: CameraPose, to: CameraPose, t: Double, duration: Double? = nil) -> CameraPose {
         let u = min(max(t, 0), 1)
         if u <= 0 { return from }
         if u >= 1 { return to }
         let T = duration ?? Self.duration(from: from, to: to)
-        let s = pathU(u, duration: T, easeIn: easeIn, easeOut: easeOut)
-        // Look and up finish easing at the start of the position ease-out, then hold
-        // so a moon's parent stays framed on close approach, with no orientation jerk.
-        let lookT = max(T - easeOut, easeIn)
-        let lookS = pathU(min(1, (u * T) / lookT), duration: lookT, easeIn: easeIn, easeOut: easeOut)
-        let pos = mix(from.position, to.position, s)
-        let look = mix(from.lookAt, to.lookAt, lookS)
-        let up = slerpUnit(from.up, to.up, lookS)
-        return CameraPose(position: pos, lookAt: look, up: up)
+        let s = pathU(u, duration: T)
+        let lookT = max(T - easeOutSeconds, easeInSeconds)
+        let lookS = pathU(min(1, (u * T) / lookT), duration: lookT)
+        return CameraPose(position: mix(from.position, to.position, s),
+                          lookAt: mix(from.lookAt, to.lookAt, lookS),
+                          up: slerpUnit(from.up, to.up, lookS))
     }
 
     /// Shortest distance from `p` to the segment `a`–`b` (km).
@@ -114,38 +107,7 @@ public enum TourFlight {
         return length(p - (a + ab * t))
     }
 
-    /// Max distance (km) of sampled flight positions from the straight segment
-    /// `from.position`–`to.position`. Zero for a true straight-line interpolation.
-    public static func straightLineDeviation(from: CameraPose, to: CameraPose, duration: Double,
-                                             samples: Int = 40,
-                                             easeIn: Double = easeInSeconds,
-                                             easeOut: Double = easeOutSeconds) -> Double {
-        var m = 0.0
-        for i in 0...samples {
-            let u = Double(i) / Double(samples)
-            let p = interpolate(from: from, to: to, t: u, duration: duration,
-                                easeIn: easeIn, easeOut: easeOut).position
-            m = max(m, pointToSegment(p, from.position, to.position))
-        }
-        return m
-    }
-
-    /// Kept for tests and any remaining distance-blend callers.
-    public static func mixDistance(from d0: Double, to d1: Double, u: Double) -> Double {
-        let u = min(max(u, 0), 1)
-        if d0 <= d1 * 1.15 {
-            return mix(d0, d1, smooth(u))
-        }
-        let dest = min(d0, d1)
-        return mix(d0, dest, smooth(u))
-    }
-
     public static func mix(_ a: V3, _ b: V3, _ t: Double) -> V3 { a + (b - a) * t }
-    public static func mix(_ a: Double, _ b: Double, _ t: Double) -> Double { a + (b - a) * t }
-    public static func smooth(_ x: Double) -> Double {
-        let c = min(max(x, 0), 1)
-        return c * c * (3 - 2 * c)
-    }
 
     public static func slerpUnit(_ a: V3, _ b: V3, _ t: Double) -> V3 {
         var aa = a, bb = b

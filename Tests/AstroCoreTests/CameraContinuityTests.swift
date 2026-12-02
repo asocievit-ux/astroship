@@ -9,12 +9,12 @@ final class CameraContinuityTests: XCTestCase {
     private func sample(from: CameraPose, to: CameraPose, fps: Double = 60) -> (maxStep: Double, maxLook: Double, T: Double) {
         let T = TourFlight.duration(from: from, to: to)
         let n = max(Int((T * fps).rounded(.up)), 2)
-        var prev = TourFlight.interpolate(from: from, to: to, t: 0, duration: T)
+        var prev = TourFlight.pose(from: from, to: to, t: 0, duration: T)
         var maxStep = 0.0
         var maxLook = 0.0
         for i in 1...n {
             let u = Double(i) / Double(n)
-            let pose = TourFlight.interpolate(from: from, to: to, t: u, duration: T)
+            let pose = TourFlight.pose(from: from, to: to, t: u, duration: T)
             maxStep = max(maxStep, length(pose.position - prev.position))
             let a = normalize(prev.lookAt - prev.position)
             let b = normalize(pose.lookAt - pose.position)
@@ -53,7 +53,7 @@ final class CameraContinuityTests: XCTestCase {
         XCTAssertGreaterThan(maxStep, 0)
         // Orientation also has no single-frame whip. 15°/frame would be a teleport.
         XCTAssertLessThan(maxLook, 8 * .pi / 180)
-        let end = TourFlight.interpolate(from: from, to: to, t: 1, duration: T)
+        let end = TourFlight.pose(from: from, to: to, t: 1, duration: T)
         XCTAssertEqual(length(end.position - to.position), 0, accuracy: 1)
         XCTAssertEqual(length(end.lookAt - to.lookAt), 0, accuracy: 1)
     }
@@ -65,16 +65,16 @@ final class CameraContinuityTests: XCTestCase {
         let dist = 30_000.0
         let vel = V3(0, 12_000, 0)   // km/s of the target, exaggerated
         let to0 = CameraPose(position: body0 + dir * dist, lookAt: body0, up: V3(0, 0, 1))
-        let T = TourFlight.approachDuration(from: from, to: to0)
+        let T = TourFlight.duration(from: from, to: to0)
         let fps = 60.0
         let n = max(Int((T * fps).rounded(.up)), 2)
-        var prev = TourFlight.approach(from: from, to: to0, t: 0, duration: T)
+        var prev = TourFlight.pose(from: from, to: to0, t: 0, duration: T)
         var maxStep = 0.0
         for i in 1...n {
             let time = T * Double(i) / Double(n)
             let body = body0 + vel * time
             let to = CameraPose(position: body + dir * dist, lookAt: body, up: V3(0, 0, 1))
-            let pose = TourFlight.approach(from: from, to: to, t: Double(i) / Double(n), duration: T)
+            let pose = TourFlight.pose(from: from, to: to, t: Double(i) / Double(n), duration: T)
             let step = length(pose.position - prev.position)
             maxStep = max(maxStep, step)
             prev = pose
@@ -84,7 +84,7 @@ final class CameraContinuityTests: XCTestCase {
         let bound = span * TourFlight.cruisePathSpeed(duration: T) / fps * 1.15 + bodyStep * 1.2
         XCTAssertLessThan(maxStep, bound, "moving-target jump \(maxStep) exceeds \(bound)")
         let bodyEnd = body0 + vel * T
-        let end = TourFlight.approach(from: from,
+        let end = TourFlight.pose(from: from,
                                       to: CameraPose(position: bodyEnd + dir * dist, lookAt: bodyEnd, up: V3(0, 0, 1)),
                                       t: 1, duration: T)
         XCTAssertEqual(length(end.lookAt - bodyEnd), 0, accuracy: 1)
@@ -97,7 +97,7 @@ final class CameraContinuityTests: XCTestCase {
         let d = max(Catalog.body(.earth).radiusKm * 8, 1_000)
         let to = ScenicFraming.tourStopPose(id: .earth, state: st, distanceKm: d)
         let from = CameraPose(position: st[.mars] + V3(0, 0, 1e6), lookAt: st[.mars], up: V3(0, 0, 1))
-        let end = TourFlight.interpolate(from: from, to: to, t: 1)
+        let end = TourFlight.pose(from: from, to: to, t: 1)
         XCTAssertEqual(length(end.position - to.position), 0, accuracy: 1)
         XCTAssertEqual(length(end.lookAt - to.lookAt), 0, accuracy: 1)
         XCTAssertGreaterThan(dot(normalize(end.up), normalize(to.up)), 0.999)
@@ -120,7 +120,7 @@ final class CameraContinuityTests: XCTestCase {
             let T = TourFlight.duration(from: from, to: to)
             for k in 0...20 {
                 let u = Double(k) / 20
-                let pose = TourFlight.interpolate(from: from, to: to, t: u, duration: T)
+                let pose = TourFlight.pose(from: from, to: to, t: u, duration: T)
                 let look = normalize(pose.lookAt - pose.position)
                 XCTAssertGreaterThan(dot(look, normalize(st[moon] - pose.position)), 0.995)
                 let parentAng = acos(min(1, max(-1, dot(look, normalize(st[parent] - pose.position)))))
@@ -133,34 +133,28 @@ final class CameraContinuityTests: XCTestCase {
         }
     }
 
-    func testTourFliesFastWithOneSecondEases() {
+    /// Tour legs, picker flights and orbit taps share one profile: 1 s ease-in,
+    /// 1.5–5 s cruise, 2.5 s ease-out.
+    func testOneFlightProfileForTourAndPicker() {
         XCTAssertEqual(TourFlight.easeInSeconds, 1.0, accuracy: 1e-12)
-        XCTAssertEqual(TourFlight.easeOutSeconds, 1.0, accuracy: 1e-12)
-        XCTAssertEqual(TourFlight.pickerEaseOutSeconds, 2.5, accuracy: 1e-12)
-        XCTAssertGreaterThan(TourFlight.pickerEaseOutSeconds, TourFlight.easeOutSeconds)
-
+        XCTAssertEqual(TourFlight.easeOutSeconds, 2.5, accuracy: 1e-12)
         let from = CameraPose(position: V3(1e8, 4e7, 2e7), lookAt: V3(0, 1e7, 0), up: V3(0, 0, 1))
         let to = CameraPose(position: V3(20_000, 0, 0), lookAt: V3(0, 0, 0), up: V3(0, 0, 1))
-        let cruise = TourFlight.tourCruiseTime(from: from, to: to)
-        XCTAssertGreaterThanOrEqual(cruise, 0.35 - 1e-12)
-        XCTAssertLessThanOrEqual(cruise, 1.2 + 1e-12)
+        let cruise = TourFlight.cruiseTime(from: from, to: to)
+        XCTAssertGreaterThanOrEqual(cruise, 1.5 - 1e-12)
+        XCTAssertLessThanOrEqual(cruise, 5.0 + 1e-12)
         let T = TourFlight.duration(from: from, to: to)
-        XCTAssertEqual(T, TourFlight.easeInSeconds + TourFlight.easeOutSeconds + cruise, accuracy: 1e-12)
-        // 1 + 0.35 + 1 … 1 + 1.2 + 1
-        XCTAssertGreaterThanOrEqual(T, 2.35 - 1e-9)
-        XCTAssertLessThanOrEqual(T, 3.2 + 1e-9)
-
-        // Last 0.05 s covers far less than a mid-cruise 0.05 s.
-        let uCruise = (TourFlight.easeInSeconds + cruise * 0.4) / T
-        let mid = length(TourFlight.interpolate(from: from, to: to, t: uCruise + 0.05 / T, duration: T).position
-                         - TourFlight.interpolate(from: from, to: to, t: uCruise, duration: T).position)
-        let late = length(TourFlight.interpolate(from: from, to: to, t: 1, duration: T).position
-                          - TourFlight.interpolate(from: from, to: to, t: (T - 0.05) / T, duration: T).position)
-        XCTAssertGreaterThan(mid, late * 4)
-
-        let end = TourFlight.interpolate(from: from, to: to, t: 1, duration: T)
-        XCTAssertEqual(length(end.position - to.position), 0, accuracy: 1)
-        XCTAssertEqual(length(end.lookAt - to.lookAt), 0, accuracy: 1)
+        XCTAssertEqual(T, 1.0 + 2.5 + cruise, accuracy: 1e-12)
+        // A planned flight with time stopped is the same pose sequence as a direct one.
+        let plan = TourFlight.plan(from: from, jd: 2_461_000, daysPerSecond: 0) { _ in to }
+        XCTAssertEqual(plan.duration, T, accuracy: 1e-12)
+        XCTAssertEqual(plan.to, to)
+        // Moving destination: the plan aims at the arrival date.
+        let moving = TourFlight.plan(from: from, jd: 0, daysPerSecond: 1) { jd in
+            CameraPose(position: V3(20_000, jd * 1_000, 0), lookAt: V3(0, jd * 1_000, 0))
+        }
+        XCTAssertEqual(moving.arrivalJd, moving.duration, accuracy: 1e-9)
+        XCTAssertEqual(moving.to.lookAt.y, moving.arrivalJd * 1_000, accuracy: 1e-6)
     }
 
     func testPredictedArrivalPathStaysOnTheStraightLine() {
@@ -169,26 +163,29 @@ final class CameraContinuityTests: XCTestCase {
         let vel = V3(0, 80_000, 0)   // km/s, exaggerated so a live chase would clearly curve
         let dir = normalize(V3(1, 0.2, 0.05))
         let dist = 40_000.0
-        let to0 = CameraPose(position: body0 + dir * dist, lookAt: body0, up: V3(0, 0, 1))
         // Use a representative tour duration; the exact cruise is not what we are testing.
         let T = 3.0
         let bodyEnd = body0 + vel * T
         let toEnd = CameraPose(position: bodyEnd + dir * dist, lookAt: bodyEnd, up: V3(0, 0, 1))
 
         // Predicted end (the real flight): stays on the segment, no pull-back.
-        let dev = TourFlight.straightLineDeviation(from: from, to: toEnd, duration: T)
+        var dev = 0.0
+        for i in 0...40 {
+            let p = TourFlight.pose(from: from, to: toEnd, t: Double(i) / 40, duration: T).position
+            dev = max(dev, TourFlight.pointToSegment(p, from.position, toEnd.position))
+        }
         XCTAssertLessThan(dev, 1, "predicted-arrival path should be a straight line (dev \(dev) km)")
         var prevAlong = -1.0
         let axis = toEnd.position - from.position
         let axisL2 = length_squared(axis)
         for i in 0...40 {
             let u = Double(i) / 40
-            let p = TourFlight.interpolate(from: from, to: toEnd, t: u, duration: T).position
+            let p = TourFlight.pose(from: from, to: toEnd, t: u, duration: T).position
             let along = dot(p - from.position, axis) / axisL2
             XCTAssertGreaterThanOrEqual(along + 1e-9, prevAlong, "path pulled back at u=\(u)")
             prevAlong = along
         }
-        let end = TourFlight.interpolate(from: from, to: toEnd, t: 1, duration: T)
+        let end = TourFlight.pose(from: from, to: toEnd, t: 1, duration: T)
         XCTAssertEqual(length(end.position - toEnd.position), 0, accuracy: 1)
 
         // Chasing the live body each frame (the old behaviour) leaves the straight line.
@@ -197,7 +194,7 @@ final class CameraContinuityTests: XCTestCase {
             let u = Double(i) / 40
             let body = body0 + vel * (u * T)
             let liveTo = CameraPose(position: body + dir * dist, lookAt: body, up: V3(0, 0, 1))
-            let p = TourFlight.interpolate(from: from, to: liveTo, t: u, duration: T).position
+            let p = TourFlight.pose(from: from, to: liveTo, t: u, duration: T).position
             liveDev = max(liveDev, TourFlight.pointToSegment(p, from.position, toEnd.position))
         }
         XCTAssertGreaterThan(liveDev, 1_000, "live-body chase should curve (got \(liveDev) km)")
@@ -206,19 +203,19 @@ final class CameraContinuityTests: XCTestCase {
     func testPickerEaseOutIsLongerAndStillContinuous() {
         let from = CameraPose(position: V3(1e8, 4e7, 2e7), lookAt: V3(0, 1e7, 0), up: V3(0, 0, 1))
         let to = CameraPose(position: V3(20_000, 0, 0), lookAt: V3(0, 0, 0), up: V3(0, 0, 1))
-        let T = TourFlight.approachDuration(from: from, to: to)
-        XCTAssertEqual(T, TourFlight.easeInSeconds + TourFlight.pickerEaseOutSeconds
+        let T = TourFlight.duration(from: from, to: to)
+        XCTAssertEqual(T, TourFlight.easeInSeconds + TourFlight.easeOutSeconds
                        + TourFlight.cruiseTime(from: from, to: to), accuracy: 1e-12)
-        XCTAssertGreaterThan(TourFlight.pickerEaseOutSeconds, 2)
-        XCTAssertLessThanOrEqual(TourFlight.pickerEaseOutSeconds, 3)
+        XCTAssertGreaterThan(TourFlight.easeOutSeconds, 2)
+        XCTAssertLessThanOrEqual(TourFlight.easeOutSeconds, 3)
         // Zero end speed: last 0.05 s covers far less than a mid-cruise 0.05 s.
-        let u0 = (T - TourFlight.pickerEaseOutSeconds - 0.4) / T   // still in cruise
-        let mid = length(TourFlight.approach(from: from, to: to, t: u0 + 0.05 / T, duration: T).position
-                         - TourFlight.approach(from: from, to: to, t: u0, duration: T).position)
-        let late = length(TourFlight.approach(from: from, to: to, t: 1, duration: T).position
-                          - TourFlight.approach(from: from, to: to, t: (T - 0.05) / T, duration: T).position)
+        let u0 = (T - TourFlight.easeOutSeconds - 0.4) / T   // still in cruise
+        let mid = length(TourFlight.pose(from: from, to: to, t: u0 + 0.05 / T, duration: T).position
+                         - TourFlight.pose(from: from, to: to, t: u0, duration: T).position)
+        let late = length(TourFlight.pose(from: from, to: to, t: 1, duration: T).position
+                          - TourFlight.pose(from: from, to: to, t: (T - 0.05) / T, duration: T).position)
         XCTAssertGreaterThan(mid, late * 4)
-        let end = TourFlight.approach(from: from, to: to, t: 1, duration: T)
+        let end = TourFlight.pose(from: from, to: to, t: 1, duration: T)
         XCTAssertEqual(length(end.position - to.position), 0, accuracy: 1)
         XCTAssertEqual(length(end.lookAt - to.lookAt), 0, accuracy: 1)
     }

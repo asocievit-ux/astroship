@@ -35,7 +35,6 @@ public struct RotationModel: Sendable {
         let w = fmod(w0 + wDot * d, 360)
         return Frames.eqToEcl * Mat3.rz(rad(a + 90)) * Mat3.rx(rad(90 - de)) * Mat3.rz(rad(w))
     }
-    public var poleEquatorial: V3 { Frames.equatorial(raDeg: ra, decDeg: dec) }
 }
 
 public enum OrbitSource: Sendable {

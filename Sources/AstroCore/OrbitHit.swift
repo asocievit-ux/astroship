@@ -57,4 +57,48 @@ public enum OrbitHit {
         }
         return bestId
     }
+
+    /// Project a camera-space polyline (x right, y up, looking down −z) to screen points,
+    /// clipping every segment at the near plane z = −near instead of dropping vertices.
+    /// A line that runs past the camera (a close-up of the focused body's own orbit) keeps
+    /// its visible part, so it can still be tapped. Returns the visible pieces.
+    public static func project(cameraSpace pts: [SIMD3<Double>], closed: Bool, near: Double,
+                               focal: Double, center: SIMD2<Double>) -> [[SIMD2<Double>]] {
+        let n = pts.count
+        guard n >= 2 else { return [] }
+        func screen(_ p: SIMD3<Double>) -> SIMD2<Double> {
+            SIMD2(center.x + p.x * focal / -p.z, center.y - p.y * focal / -p.z)
+        }
+        var pieces: [[SIMD2<Double>]] = []
+        var cur: [SIMD2<Double>] = []
+        let segs = closed ? n : n - 1
+        for i in 0..<segs {
+            var a = pts[i], b = pts[(i + 1) % n]
+            let aIn = a.z < -near, bIn = b.z < -near
+            if !aIn && !bIn {
+                if cur.count >= 2 { pieces.append(cur) }
+                cur = []
+                continue
+            }
+            if !aIn {
+                let t = (-near - a.z) / (b.z - a.z)
+                a = a + (b - a) * t
+            }
+            var cut = false
+            if !bIn {
+                let t = (-near - a.z) / (b.z - a.z)
+                b = a + (b - a) * t
+                cut = true
+            }
+            let sa = screen(a), sb = screen(b)
+            if cur.isEmpty || !aIn { if cur.count >= 2 { pieces.append(cur) }; cur = [sa] }
+            cur.append(sb)
+            if cut {
+                pieces.append(cur)
+                cur = []
+            }
+        }
+        if cur.count >= 2 { pieces.append(cur) }
+        return pieces
+    }
 }

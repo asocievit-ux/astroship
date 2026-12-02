@@ -29,10 +29,6 @@ public struct Mat3: Equatable, Sendable {
         let c = cos(a), s = sin(a)
         return Mat3(V3(1, 0, 0), V3(0, c, -s), V3(0, s, c))
     }
-    public static func ry(_ a: Double) -> Mat3 {
-        let c = cos(a), s = sin(a)
-        return Mat3(V3(c, 0, s), V3(0, 1, 0), V3(-s, 0, c))
-    }
     public static func rz(_ a: Double) -> Mat3 {
         let c = cos(a), s = sin(a)
         return Mat3(V3(c, -s, 0), V3(s, c, 0), V3(0, 0, 1))
@@ -47,14 +43,12 @@ public enum Frames {
     public static let obliquityJ2000 = rad(23.4392911)
     /// ecliptic = eqToEcl * equatorial (ICRF)
     public static let eqToEcl = Mat3.rx(-obliquityJ2000)
-    public static let eclToEq = Mat3.rx(obliquityJ2000)
     /// galactic = eqToGal * equatorial (ICRS)
     public static let eqToGal = Mat3(
         V3(-0.0548755604162154, -0.8734370902348850, -0.4838350155487132),
         V3(0.4941094278755837, -0.4448296299600112, 0.7469822444972189),
         V3(-0.8676661490190047, -0.1980763734312015, 0.4559837761750669))
     public static let galToEcl = eqToEcl * eqToGal.transposed
-    public static let eclToGal = galToEcl.transposed
     /// Renderer axes: y up = ecliptic north. scene = (x, z, -y). A proper rotation.
     public static let eclToScene = Mat3(V3(1, 0, 0), V3(0, 0, 1), V3(0, -1, 0))
 

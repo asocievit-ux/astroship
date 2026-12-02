@@ -51,17 +51,6 @@ final class ScenicFramingTests: XCTestCase {
         XCTAssertLessThan(fill, 0.95)
     }
 
-    func testFlightEaseOutSlowsNearTheEnd() {
-        // Last 20% of time covers less distance than the previous 20%.
-        let d0 = 2e8, d1 = 20_000.0
-        let mid = TourFlight.mixDistance(from: d0, to: d1, u: 0.6)
-        let late = TourFlight.mixDistance(from: d0, to: d1, u: 0.8)
-        let end = TourFlight.mixDistance(from: d0, to: d1, u: 1)
-        XCTAssertGreaterThan(mid - late, late - end)
-        XCTAssertEqual(end, d1, accuracy: 1)
-        XCTAssertLessThan(TourFlight.mixDistance(from: d0, to: d1, u: 0.2), d0)
-    }
-
     func testTourShotsCentreOnABody() {
         let st = Ephemeris.state(jd: jd)
         XCTAssertFalse(ScenicFraming.tourShots.contains(.sunStreak))
@@ -98,14 +87,14 @@ final class ScenicFramingTests: XCTestCase {
         let target = V3(0, 0, 0)
         let dir = normalize(from.position - target)
         let to = CameraPose(position: target + dir * 20_000, lookAt: target, up: V3(0, 0, 1))
-        let mid = TourFlight.approach(from: from, to: to, t: 0.45)
+        let mid = TourFlight.pose(from: from, to: to, t: 0.45)
         let span = to.position - from.position
         let off = mid.position - from.position
         let cross = length(cross(span, off)) / length(span)
         XCTAssertLessThan(cross, 1, "picker approach must stay on the straight line")
-        let d60 = length(TourFlight.approach(from: from, to: to, t: 0.60).position - to.position)
-        let d90 = length(TourFlight.approach(from: from, to: to, t: 0.90).position - to.position)
-        let d100 = length(TourFlight.approach(from: from, to: to, t: 1).position - to.position)
+        let d60 = length(TourFlight.pose(from: from, to: to, t: 0.60).position - to.position)
+        let d90 = length(TourFlight.pose(from: from, to: to, t: 0.90).position - to.position)
+        let d100 = length(TourFlight.pose(from: from, to: to, t: 1).position - to.position)
         XCTAssertGreaterThan(d60 - d90, d90 - d100, "final approach should decelerate")
         XCTAssertEqual(d100, 0, accuracy: 1)
     }
@@ -113,21 +102,19 @@ final class ScenicFramingTests: XCTestCase {
     func testApproachLookFollowsTheSamePathU() {
         let from = CameraPose(position: V3(1e8, 0, 0), lookAt: V3(4e7, 0, 0), up: V3(0, 0, 1))
         let to = CameraPose(position: V3(20_000, 0, 0), lookAt: V3(0, 0, 0), up: V3(0, 0, 1))
-        let T = TourFlight.approachDuration(from: from, to: to)
-        let mid = TourFlight.approach(from: from, to: to, t: 0.50, duration: T)
-        let lookT = max(T - TourFlight.pickerEaseOutSeconds, TourFlight.easeInSeconds)
-        let lookS = TourFlight.pathU(min(1, (0.50 * T) / lookT), duration: lookT,
-                                     easeIn: TourFlight.easeInSeconds,
-                                     easeOut: TourFlight.pickerEaseOutSeconds)
+        let T = TourFlight.duration(from: from, to: to)
+        let mid = TourFlight.pose(from: from, to: to, t: 0.50, duration: T)
+        let lookT = max(T - TourFlight.easeOutSeconds, TourFlight.easeInSeconds)
+        let lookS = TourFlight.pathU(min(1, (0.50 * T) / lookT), duration: lookT)
         let expected = TourFlight.mix(from.lookAt, to.lookAt, lookS)
         XCTAssertEqual(length(mid.lookAt - expected), 0, accuracy: 1)
         // Last part of the ease-out is already on the arrival look (parent-in-frame for moons).
         let tLate = (T - 0.25) / T
-        let late = TourFlight.approach(from: from, to: to, t: tLate, duration: T)
+        let late = TourFlight.pose(from: from, to: to, t: tLate, duration: T)
         XCTAssertEqual(length(late.lookAt - to.lookAt), 0, accuracy: 1)
-        let d60 = length(TourFlight.approach(from: from, to: to, t: 0.60, duration: T).position - to.lookAt)
-        let d90 = length(TourFlight.approach(from: from, to: to, t: 0.90, duration: T).position - to.lookAt)
-        let d100 = length(TourFlight.approach(from: from, to: to, t: 1, duration: T).position - to.lookAt)
+        let d60 = length(TourFlight.pose(from: from, to: to, t: 0.60, duration: T).position - to.lookAt)
+        let d90 = length(TourFlight.pose(from: from, to: to, t: 0.90, duration: T).position - to.lookAt)
+        let d100 = length(TourFlight.pose(from: from, to: to, t: 1, duration: T).position - to.lookAt)
         XCTAssertGreaterThan(d60 - d90, d90 - d100, "final approach should decelerate")
         XCTAssertEqual(d100, 20_000, accuracy: 1)
     }
@@ -210,7 +197,7 @@ final class ScenicFramingTests: XCTestCase {
         let dir = normalize(from.position - V3(0, 0, 0))
         let d = 20_000.0
         let to = CameraPose(position: body1 + dir * d, lookAt: body1, up: V3(0, 0, 1))
-        let end = TourFlight.approach(from: from, to: to, t: 1)
+        let end = TourFlight.pose(from: from, to: to, t: 1)
         XCTAssertEqual(length(end.lookAt - body1), 0, accuracy: 1)
         XCTAssertEqual(length(end.position - body1), d, accuracy: 1)
     }
@@ -222,11 +209,11 @@ final class ScenicFramingTests: XCTestCase {
         let dir = normalize(from.position - target)
         let to = CameraPose(position: target + dir * 20_000, lookAt: target, up: V3(0, 0, 1))
         let n = 120
-        var prev = TourFlight.approach(from: from, to: to, t: 0)
+        var prev = TourFlight.pose(from: from, to: to, t: 0)
         var maxStep = 0.0
         for i in 1...n {
             let u = Double(i) / Double(n)
-            let pose = TourFlight.approach(from: from, to: to, t: u)
+            let pose = TourFlight.pose(from: from, to: to, t: u)
             let step = length(pose.position - prev.position)
             maxStep = max(maxStep, step)
             // No teleport: each 1/120 of the flight should move much less than the full span.
@@ -234,20 +221,18 @@ final class ScenicFramingTests: XCTestCase {
                               "jump of \(step) km at t=\(u)")
             prev = pose
         }
-        let end = TourFlight.approach(from: from, to: to, t: 1)
+        let end = TourFlight.pose(from: from, to: to, t: 1)
         XCTAssertEqual(length(end.position - to.position), 0, accuracy: 1e-6)
         XCTAssertGreaterThan(maxStep, 0)
     }
 
     func testPickerMoonArrivalShowsTheParent() {
         let st = Ephemeris.state(jd: 2_461_000)
-        let cam = st[.sun] + V3(0, 0, 5e8)
         let halfFov = ScenicFraming.fovY / 2
         for id in Catalog.tourBodyIDs where Catalog.body(id).kind == .moon {
             guard let parent = Catalog.body(id).parent else { continue }
             let d = max(Catalog.body(id).radiusKm * 8, 200)
-            let pose = ScenicFraming.pickerArrivalPose(id: id, state: st, distanceKm: d,
-                                                       fromCamera: cam, fromUp: V3(0, 0, 1))
+            let pose = ScenicFraming.pickerArrivalPose(id: id, state: st, distanceKm: d)
             let tour = ScenicFraming.tourStopPose(id: id, state: st, distanceKm: d)
             XCTAssertEqual(length(pose.position - tour.position), 0, accuracy: 1)
             let look = normalize(pose.lookAt - pose.position)
@@ -273,17 +258,15 @@ final class ScenicFramingTests: XCTestCase {
     }
 
 
-    func testPickerPlanetArrivalIsHalfLit() {
+    func testPickerPlanetArrivalShowsTheSunlitSide() {
         let st = Ephemeris.state(jd: 2_461_000)
-        let cam = st[.sun] + V3(0, 0, 5e8)
         for id in Catalog.tourBodyIDs where Catalog.body(id).kind != .moon && Catalog.body(id).kind != .star {
             let d = max(Catalog.body(id).radiusKm * 8, 1_000)
-            let pose = ScenicFraming.pickerArrivalPose(id: id, state: st, distanceKm: d,
-                                                       fromCamera: cam, fromUp: V3(0, 0, 1))
+            let pose = ScenicFraming.pickerArrivalPose(id: id, state: st, distanceKm: d)
             let dir = normalize(pose.position - st[id])
             let toSun = normalize(st[.sun] - st[id])
             let phase = acos(min(1, max(-1, dot(dir, toSun)))) * 180 / .pi
-            XCTAssertEqual(phase, 90, accuracy: 8, "\(id) phase \(phase)° should be ~90° (half-lit)")
+            XCTAssertEqual(phase, 35, accuracy: 3, "\(id) phase \(phase)° should be ~35° (mostly lit)")
             let forward = normalize(pose.lookAt - pose.position)
             let right = cross(forward, normalize(pose.up))
             XCTAssertGreaterThan(dot(toSun, right), 0, "\(id) lit side should be on the right")

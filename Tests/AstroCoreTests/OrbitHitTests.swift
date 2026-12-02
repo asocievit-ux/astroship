@@ -58,4 +58,22 @@ final class OrbitHitTests: XCTestCase {
         XCTAssertEqual(OrbitHit.pointToSegment(SIMD2(-4, 0), a, b), 4, accuracy: 1e-12)
         XCTAssertEqual(OrbitHit.pointToSegment(SIMD2(13, 0), a, b), 3, accuracy: 1e-12)
     }
+
+    /// A line running past the camera is clipped at the near plane, not dropped: the
+    /// visible half of a segment whose other end is behind the camera can still be hit.
+    func testSegmentThroughTheNearPlaneIsClippedNotDropped() {
+        let pts: [SIMD3<Double>] = [SIMD3(0, -1, -10), SIMD3(0, -1, 5)]   // second vertex behind
+        let pieces = OrbitHit.project(cameraSpace: pts, closed: false, near: 0.1,
+                                      focal: 100, center: SIMD2(200, 400))
+        XCTAssertEqual(pieces.count, 1)
+        XCTAssertEqual(pieces[0].count, 2)
+        // The clipped end runs off toward the bottom of the screen.
+        XCTAssertGreaterThan(pieces[0][1].y, 800)
+        let tap = SIMD2<Double>(200, 600)
+        XCTAssertNotNil(OrbitHit.nearest(tap: tap, pieces: [.earth: pieces]))
+        // Entirely behind: nothing.
+        let behind = OrbitHit.project(cameraSpace: [SIMD3(0, 0, 1), SIMD3(1, 0, 2)], closed: false,
+                                      near: 0.1, focal: 100, center: SIMD2(0, 0))
+        XCTAssertTrue(behind.isEmpty)
+    }
 }
