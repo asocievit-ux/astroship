@@ -35,8 +35,8 @@ final class CameraContinuityTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(s + 1e-12, prev)
             prev = s
         }
-        // Mid-cruise: ds/dt equals cruisePathSpeed.
-        let midT = 2.5 / T
+        // Mid-cruise (after the 1 s ease-in, before the 3 s ease-out): ds/dt equals cruisePathSpeed.
+        let midT = (TourFlight.easeInSeconds + 0.5) / T
         let dt = 1e-4
         let ds = TourFlight.pathU(midT + dt / T, duration: T) - TourFlight.pathU(midT, duration: T)
         XCTAssertEqual(ds / dt, TourFlight.cruisePathSpeed(duration: T), accuracy: 1e-3)
@@ -131,6 +131,46 @@ final class CameraContinuityTests: XCTestCase {
             let parentAng = acos(min(1, max(-1, dot(look, normalize(st[parent] - to.position)))))
             XCTAssertLessThan(parentAng, halfFov + 2 * .pi / 180, "\(moon) arrival parent not in frame")
         }
+    }
+
+    func testTourEaseOutIsThreeSecondsAndCreepsIn() {
+        XCTAssertEqual(TourFlight.easeInSeconds, 1.0, accuracy: 1e-12)
+        XCTAssertEqual(TourFlight.easeOutSeconds, 3.0, accuracy: 1e-12)
+        XCTAssertEqual(TourFlight.pickerEaseOutSeconds, 2.5, accuracy: 1e-12)
+        XCTAssertGreaterThan(TourFlight.easeOutSeconds, TourFlight.pickerEaseOutSeconds)
+
+        let from = CameraPose(position: V3(1e8, 4e7, 2e7), lookAt: V3(0, 1e7, 0), up: V3(0, 0, 1))
+        let to = CameraPose(position: V3(20_000, 0, 0), lookAt: V3(0, 0, 0), up: V3(0, 0, 1))
+        let T = TourFlight.duration(from: from, to: to)
+        XCTAssertEqual(T, TourFlight.easeInSeconds + TourFlight.easeOutSeconds
+                       + TourFlight.cruiseTime(from: from, to: to), accuracy: 1e-12)
+        // Shortest hop is 1 + 3 + 1.5 s; longest is 1 + 3 + 5 s.
+        XCTAssertGreaterThanOrEqual(T, 5.5 - 1e-9)
+        XCTAssertLessThanOrEqual(T, 9.0 + 1e-9)
+
+        // Last 0.05 s covers far less than a mid-cruise 0.05 s (creep-in).
+        let uCruise = (TourFlight.easeInSeconds + 0.4) / T
+        let mid = length(TourFlight.interpolate(from: from, to: to, t: uCruise + 0.05 / T, duration: T).position
+                         - TourFlight.interpolate(from: from, to: to, t: uCruise, duration: T).position)
+        let late = length(TourFlight.interpolate(from: from, to: to, t: 1, duration: T).position
+                          - TourFlight.interpolate(from: from, to: to, t: (T - 0.05) / T, duration: T).position)
+        XCTAssertGreaterThan(mid, late * 8)
+
+        // The last third of the 3 s ease-out covers less path than the first third.
+        let tOut = T - TourFlight.easeOutSeconds
+        let first = length(TourFlight.interpolate(from: from, to: to, t: (tOut + 1.0) / T, duration: T).position
+                           - TourFlight.interpolate(from: from, to: to, t: tOut / T, duration: T).position)
+        let last = length(TourFlight.interpolate(from: from, to: to, t: 1, duration: T).position
+                          - TourFlight.interpolate(from: from, to: to, t: (T - 1.0) / T, duration: T).position)
+        XCTAssertGreaterThan(first, last * 2)
+
+        let end = TourFlight.interpolate(from: from, to: to, t: 1, duration: T)
+        XCTAssertEqual(length(end.position - to.position), 0, accuracy: 1)
+        XCTAssertEqual(length(end.lookAt - to.lookAt), 0, accuracy: 1)
+
+        // Look-at finishes easing when the position ease-out begins, then holds.
+        let atOut = TourFlight.interpolate(from: from, to: to, t: tOut / T, duration: T)
+        XCTAssertEqual(length(atOut.lookAt - to.lookAt), 0, accuracy: 1)
     }
 
     func testPickerEaseOutIsLongerAndStillContinuous() {

@@ -4,15 +4,16 @@ import simd
 /// Interpolation for a camera flight to a body (tour and picker).
 ///
 /// The path is a straight line. A gentle ease-in (zero speed at departure) is followed
-/// by a constant-speed cruise and a gentle ease-out. Tour flights ease out over 1 s;
-/// picker (planet-selection) flights ease out over 2.5 s so the arrival decelerates
-/// more slowly. Position, look-at and up share this profile so nothing jerks or whip-pans.
+/// by a constant-speed cruise and a gentle ease-out. Tour flights ease out over 3 s
+/// so the last stretch creeps in slowly; picker (planet-selection) flights ease out
+/// over 2.5 s. Position, look-at and up share this profile so nothing jerks or whip-pans.
 public enum TourFlight {
-    /// Tour ease-in / ease-out length in seconds. Picker flights use `pickerEaseOutSeconds`.
+    /// Historic shared ease length (equals `easeInSeconds`). Prefer the specific constants.
     public static let easeSeconds = 1.0
     public static let easeInSeconds = 1.0
-    public static let easeOutSeconds = 1.0
-    /// Longer, gentler deceleration on body-picker arrivals.
+    /// Tour arrival deceleration. Longer than the picker's 2.5 s so the last part creeps in.
+    public static let easeOutSeconds = 3.0
+    /// Body-picker arrival deceleration (unchanged).
     public static let pickerEaseOutSeconds = 2.5
 
     public static func cruiseTime(from: CameraPose, to: CameraPose) -> Double {
@@ -24,7 +25,7 @@ public enum TourFlight {
         easeInSeconds + easeOutSeconds + cruiseTime(from: from, to: to)
     }
 
-    /// Picker flights: same cruise, 1 s ease-in, 2.5 s ease-out.
+    /// Picker flights: same cruise, 1 s ease-in, 2.5 s ease-out (unchanged).
     public static func approachDuration(from: CameraPose, to: CameraPose) -> Double {
         easeInSeconds + pickerEaseOutSeconds + cruiseTime(from: from, to: to)
     }
@@ -71,7 +72,7 @@ public enum TourFlight {
         return min(1, sIn + sCruise + ds)
     }
 
-    /// Straight-line picker flight with a longer ease-out than the tour.
+    /// Straight-line picker flight (1 s ease-in, 2.5 s ease-out).
     public static func approach(from: CameraPose, to: CameraPose, t: Double,
                                 duration: Double? = nil) -> CameraPose {
         let T = duration ?? approachDuration(from: from, to: to)

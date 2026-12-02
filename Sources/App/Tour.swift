@@ -12,8 +12,8 @@ import AstroCore
 /// Stops start on the sunlit side (~30° phase). A moon is framed with its parent planet visible
 /// behind it, leaning toward the Sun as far as that composition allows.
 ///
-/// Between stops the camera flies quickly through space (ease-in, fast middle, then a long ease-out
-/// so the next body is visible from far away and grows gradually). At every stop the camera keeps
+/// Between stops the camera flies through space (1 s ease-in, a constant-speed cruise, then a 3 s ease-out
+/// so the next body is visible from far away and the last stretch creeps in). At every stop the camera keeps
 /// moving — a slow orbit and slight dolly around the centred body — so the view is never frozen.
 enum TourStop: Equatable {
     case body(BodyID)
