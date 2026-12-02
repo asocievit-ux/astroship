@@ -3,29 +3,35 @@ import simd
 
 /// Interpolation for a camera flight to a body (tour and picker).
 ///
-/// The path is a straight line. A gentle ease-in (zero speed at departure) is followed
-/// by a constant-speed cruise and a gentle ease-out. Tour flights ease out over 3 s
-/// so the last stretch creeps in slowly; picker (planet-selection) flights ease out
-/// over 2.5 s. Position, look-at and up share this profile so nothing jerks or whip-pans.
+/// The path is a straight line between the departure pose and the predicted arrival pose.
+/// A 1 s ease-in and 1 s ease-out (tour) frame a short, fast cruise; picker flights keep
+/// a 2.5 s ease-out. No arcs, pull-backs or swing-arounds.
 public enum TourFlight {
     /// Historic shared ease length (equals `easeInSeconds`). Prefer the specific constants.
     public static let easeSeconds = 1.0
     public static let easeInSeconds = 1.0
-    /// Tour arrival deceleration. Longer than the picker's 2.5 s so the last part creeps in.
-    public static let easeOutSeconds = 3.0
+    /// Tour arrival deceleration: only the last 1 s is slowed.
+    public static let easeOutSeconds = 1.0
     /// Body-picker arrival deceleration (unchanged).
     public static let pickerEaseOutSeconds = 2.5
 
+    /// Tour mid-flight: short and fast, so only the 1 s ease-in and 1 s ease-out feel slow.
+    public static func tourCruiseTime(from: CameraPose, to: CameraPose) -> Double {
+        let gap = length(from.position - to.position)
+        return min(1.2, max(0.35, 0.35 + 0.50 * log10(max(gap, 1e4) / 1e5)))
+    }
+
+    /// Picker mid-flight cruise (unchanged from earlier builds).
     public static func cruiseTime(from: CameraPose, to: CameraPose) -> Double {
         let gap = length(from.position - to.position)
         return min(5.0, max(1.5, 1.5 + 1.15 * log10(max(gap, 1e4) / 1e5)))
     }
 
     public static func duration(from: CameraPose, to: CameraPose) -> Double {
-        easeInSeconds + easeOutSeconds + cruiseTime(from: from, to: to)
+        easeInSeconds + easeOutSeconds + tourCruiseTime(from: from, to: to)
     }
 
-    /// Picker flights: same cruise, 1 s ease-in, 2.5 s ease-out (unchanged).
+    /// Picker flights: picker cruise, 1 s ease-in, 2.5 s ease-out (unchanged).
     public static func approachDuration(from: CameraPose, to: CameraPose) -> Double {
         easeInSeconds + pickerEaseOutSeconds + cruiseTime(from: from, to: to)
     }
@@ -97,6 +103,31 @@ public enum TourFlight {
         let look = mix(from.lookAt, to.lookAt, lookS)
         let up = slerpUnit(from.up, to.up, lookS)
         return CameraPose(position: pos, lookAt: look, up: up)
+    }
+
+    /// Shortest distance from `p` to the segment `a`–`b` (km).
+    public static func pointToSegment(_ p: V3, _ a: V3, _ b: V3) -> Double {
+        let ab = b - a
+        let l2 = length_squared(ab)
+        if l2 < 1e-12 { return length(p - a) }
+        let t = min(1, max(0, dot(p - a, ab) / l2))
+        return length(p - (a + ab * t))
+    }
+
+    /// Max distance (km) of sampled flight positions from the straight segment
+    /// `from.position`–`to.position`. Zero for a true straight-line interpolation.
+    public static func straightLineDeviation(from: CameraPose, to: CameraPose, duration: Double,
+                                             samples: Int = 40,
+                                             easeIn: Double = easeInSeconds,
+                                             easeOut: Double = easeOutSeconds) -> Double {
+        var m = 0.0
+        for i in 0...samples {
+            let u = Double(i) / Double(samples)
+            let p = interpolate(from: from, to: to, t: u, duration: duration,
+                                easeIn: easeIn, easeOut: easeOut).position
+            m = max(m, pointToSegment(p, from.position, to.position))
+        }
+        return m
     }
 
     /// Kept for tests and any remaining distance-blend callers.

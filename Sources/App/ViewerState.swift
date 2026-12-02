@@ -36,7 +36,9 @@ struct ApproachFly {
     var start: CFTimeInterval
     var duration: CFTimeInterval
     var hold: Double?
-    /// End pose locked to the body's position at `jd` (stable framing as the body moves).
+    /// Simulation date of arrival; the flight aims here so the path stays straight.
+    var arrivalJd: Double
+    /// End pose locked to the body's position at the predicted arrival date.
     func endPose(body: V3) -> CameraPose {
         CameraPose(position: body + arrivalDir * arrivalDistance, lookAt: body, up: arrivalUp)
     }
@@ -169,9 +171,11 @@ final class ViewerState: @unchecked Sendable {
             }
             var toPose = arrival(at: clock.jd)
             var duration = TourFlight.approachDuration(from: fromPose, to: toPose)
-            let jd1 = clock.jd + duration * clock.rate / 86_400
+            var jd1 = clock.jd + duration * clock.rate / 86_400
             toPose = arrival(at: jd1)
             duration = TourFlight.approachDuration(from: fromPose, to: toPose)
+            jd1 = clock.jd + duration * clock.rate / 86_400
+            toPose = arrival(at: jd1)
             let body1 = Ephemeris.position(id, jd: jd1)
             var dir = toPose.position - body1
             if length(dir) < 1 { dir = V3(1, 0, 0) }
@@ -179,7 +183,8 @@ final class ViewerState: @unchecked Sendable {
             _approachFly = ApproachFly(from: fromPose, toId: id, arrivalDir: normalize(dir),
                                        arrivalDistance: length(dir) > 1 ? length(toPose.position - body1) : d1,
                                        arrivalUp: toPose.up,
-                                       start: CACurrentMediaTime(), duration: duration, hold: hold)
+                                       start: CACurrentMediaTime(), duration: duration, hold: hold,
+                                       arrivalJd: jd1)
             _focus = id
             _fly = nil
             _customPose = nil
@@ -191,13 +196,14 @@ final class ViewerState: @unchecked Sendable {
     }
 
     /// Interpolated pose of a picker approach, or nil if none is in flight.
-    /// The destination is re-anchored to the live body each frame so the globe stays locked
-    /// and there is no jitter or jump when the flight ends.
+    /// The destination is the predicted arrival pose (fixed at takeoff) so the path
+    /// is the shortest straight line; the globe is still locked because that pose
+    /// is the body's ephemeris at arrival.
     func approachPose(now: CFTimeInterval) -> CameraPose? {
         locked {
             guard let fly = _approachFly else { return nil }
             let u = fly.hold ?? min(1, (now - fly.start) / max(fly.duration, 1e-6))
-            let body = Ephemeris.position(fly.toId, jd: clock.jd)
+            let body = Ephemeris.position(fly.toId, jd: fly.arrivalJd)
             return TourFlight.approach(from: fly.from, to: fly.endPose(body: body), t: u, duration: fly.duration)
         }
     }

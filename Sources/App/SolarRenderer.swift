@@ -38,6 +38,9 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
     private var orbitBuiltAt: [BodyID: Double] = [:]
     private var orbitCamParent: [BodyID: V3] = [:]
     private var orbitPtsKm: [BodyID: [V3]] = [:]
+    /// Parent-frame origin (km) subtracted from orbit vertices so near-camera Floats stay small.
+    private var orbitOriginKm: [BodyID: V3] = [:]
+    private let beltBandNode = SCNNode()
     private var appearAt: [BodyID: CFTimeInterval] = [:]
     private static let appearFadeSeconds: CFTimeInterval = 1.5
     private let sunTrailNode = SCNNode()
@@ -123,6 +126,8 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
 
         buildBelt()
         scene.rootNode.addChildNode(beltNode)
+        scene.rootNode.addChildNode(beltBandNode)
+        beltBandNode.renderingOrder = 4
         scene.rootNode.addChildNode(sunTrailNode)
     }
 
@@ -265,6 +270,22 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             belt.append((a, n, m0, rz * rx))
         }
         beltNode.simdOrientation = Mat3.identity.sceneQuaternion
+        // Faint mean-radius band so the belt still reads as a ring from far away.
+        let nBand = 256
+        let aBand = 2.7 * Frames.au / Self.unitKm
+        var ring: [SIMD3<Float>] = []
+        ring.reserveCapacity(nBand)
+        for i in 0..<nBand {
+            let th = Float(i) / Float(nBand) * 2 * .pi
+            // Ecliptic XY; beltBandNode's sceneQuaternion maps to scene space (same as points).
+            ring.append(SIMD3(cos(th) * Float(aBand), sin(th) * Float(aBand), 0))
+        }
+        let c = SIMD3<Float>(0.55, 0.52, 0.48)
+        beltBandNode.geometry = Geo.lineStrip(ring, colors: Array(repeating: c, count: nBand), closed: true)
+        beltBandNode.simdOrientation = Mat3.identity.sceneQuaternion
+        if let m = beltBandNode.geometry?.firstMaterial {
+            m.transparency = 0.55
+        }
     }
 
     private func updateBelt(jd: Double) {
@@ -276,7 +297,7 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             let m = b.m0 + b.n * d
             return b.rot * SIMD3<Float>(cos(m) * b.a * au, sin(m) * b.a * au, 0)
         }
-        beltNode.geometry = Geo.points(pts, size: 2.6, color: UIColor(white: 0.72, alpha: 1))
+        beltNode.geometry = Geo.points(pts, size: 3.4, color: UIColor(white: 0.82, alpha: 1))
     }
 
     // MARK: Orbits and trails
@@ -320,7 +341,17 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             orbitBuiltRel[body.id] = first
             orbitCamParent[body.id] = camParent
             orbitPtsKm[body.id] = pts
-            let f = pts.map { $0.sceneUnits }
+            // Closest vertex to the camera, in the parent frame. Vertices are stored
+            // relative to this origin so Float32 world positions near the camera stay
+            // precise (Saturn/Neptune close-ups used to jitter or kink).
+            var origin = first
+            var best = length(first - camParent)
+            for p in pts {
+                let d = length(p - camParent)
+                if d < best { best = d; origin = p }
+            }
+            orbitOriginKm[body.id] = origin
+            let f = pts.map { ($0 - origin).sceneUnits }
             let c = SIMD3<Float>(Float(body.color.0), Float(body.color.1), Float(body.color.2)) * (body.kind == .moon ? 0.35 : 0.45)
             let g = Geo.lineStrip(f, colors: Array(repeating: c, count: f.count), closed: true)
             let node = lineNode(&orbitNodes, body.id, order: 5)
@@ -608,15 +639,18 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
                 orbitHeads[id]?.isHidden = true
                 continue
             }
+            let parentKm: V3 = body.parent.map { st[$0] } ?? .zero
+            let origin = orbitOriginKm[id] ?? .zero
+            // Convert the node origin in double, then add small local vertices in Float.
+            node.simdPosition = (parentKm + origin - focusKm).sceneUnits
             let parentRel = body.parent.map { containers[$0.rawValue].simdPosition } ?? sunRel
-            node.simdPosition = parentRel
             if body.kind == .moon, body.parent != nil {
                 // only near the parent, so moon orbits do not clutter the overview
                 let a = length(Ephemeris.relativeToParent(id, jd: jd)) / Self.unitKm
                 node.isHidden = Double(simd_length(parentRel - camPos)) > a * 60
             }
             if let pts = orbitPtsKm[id], !node.isHidden {
-                worldOrbits[id] = pts.map { parentRel + $0.sceneUnits }
+                worldOrbits[id] = pts.map { (parentKm + $0 - focusKm).sceneUnits }
             }
             // Live head: join the path (built at orbitBuiltAt) to the body's exact
             // parent-relative position this frame, so the planet cannot sit off the line.
@@ -625,14 +659,17 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             head.isHidden = node.isHidden
             if !node.isHidden, let built = orbitBuiltRel[id] {
                 let nowRel = Ephemeris.relativeToParent(id, jd: jd)
-                let a = built.sceneUnits, b = nowRel.sceneUnits
-                let d = b - a
-                let len = simd_length(d)
-                let camDist = max(simd_length(parentRel + a - camPos), 1e-3)
-                if len > 1e-6, len < camDist * 0.02 {
-                    head.simdPosition = parentRel + a
-                    head.simdOrientation = simd_quatf(from: SIMD3<Float>(1, 0, 0), to: d / len)
-                    head.simdScale = SIMD3<Float>(repeating: len)
+                let dKm = nowRel - built
+                let lenKm = length(dKm)
+                let camDistKm = max(length(parentKm + built - camEcl), 1)
+                if lenKm > 1, lenKm < camDistKm * 0.02 {
+                    let d = dKm.sceneUnits
+                    let len = simd_length(d)
+                    head.simdPosition = (parentKm + built - focusKm).sceneUnits
+                    if len > 1e-8 {
+                        head.simdOrientation = simd_quatf(from: SIMD3<Float>(1, 0, 0), to: d / len)
+                    }
+                    head.simdScale = SIMD3<Float>(repeating: max(len, 1e-8))
                     if head.geometry == nil {
                         head.geometry = Geo.lineStrip([.zero, SIMD3<Float>(1, 0, 0)],
                                                       colors: [SIMD3<Float>(1, 1, 1), SIMD3<Float>(1, 1, 1)], closed: false)
@@ -653,10 +690,15 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             let s = Float(max(sunDist * 0.18, 2e5))
             motionArrow.simdScale = SIMD3<Float>(s, s, s)
         }
-        // From far away (> 40 AU) the belt would read as a ring around the Sun: hide it there.
-        beltNode.isHidden = !options.belt || sunDist > 6.0e6
-        if !beltNode.isHidden {
-            beltNode.simdPosition = sunRel
+        // Belt stays on at every zoom (it used to be hidden beyond ~40 AU, and far
+        // points shrank to a sub-pixel mist). A faint mean-radius band plus screen-space
+        // points keep it a visible ring from an overview.
+        let showBelt = options.belt
+        beltNode.isHidden = !showBelt
+        beltBandNode.isHidden = !showBelt
+        if showBelt {
+            beltNode.simdPosition = (st[.sun] - focusKm).sceneUnits
+            beltBandNode.simdPosition = beltNode.simdPosition
             updateBelt(jd: jd)
         }
 

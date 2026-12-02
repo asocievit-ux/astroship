@@ -703,6 +703,44 @@ final class AppModel: ObservableObject {
             seedOrbit(from: pose, focus: .sun)
             setRate(1)
             return
+        case "orbitsaturn", "orbitneptune":
+            // Close-up of a giant's own orbit leaving the planet — used to jitter
+            // (Float32 cancellation) or show sharp corners.
+            let id: BodyID = name == "orbitneptune" ? .neptune : .saturn
+            viewing = true
+            showInfo = false
+            setOrbitDisplay(.solar)
+            mode = .heliocentric
+            viewer.mode = .heliocentric
+            if !options.belt { options.belt = true }
+            let jd = viewer.clock.jd
+            let p = Ephemeris.position(id, jd: jd)
+            let p2 = Ephemeris.position(id, jd: jd + 0.2)
+            var tangent = p2 - p
+            if length(tangent) < 1 { tangent = V3(0, 1, 0) }
+            tangent = normalize(tangent)
+            let outward = length(p) > 1 ? normalize(p) : V3(1, 0, 0)
+            let dist: Double = id == .neptune ? 280_000 : 480_000
+            let cam = p + outward * (dist * 0.35) + tangent * (dist * 0.85)
+            let pose = CameraPose(position: cam, lookAt: p, up: V3(0, 0, 1))
+            seedOrbit(from: pose, focus: id)
+            setRate(1)
+            return
+        case "beltfar":
+            // Far heliocentric overview (~53 AU) where the belt used to be culled
+            // and the remaining points shrank to a sub-pixel mist.
+            viewing = true
+            showInfo = false
+            setOrbitDisplay(.solar)
+            mode = .heliocentric
+            viewer.mode = .heliocentric
+            options.belt = true
+            viewer.focus = .sun; focus = .sun
+            viewer.distanceKm = 8.0e9
+            viewer.yaw = 0.45
+            viewer.pitch = 0.72
+            setRate(1)
+            return
         case "moonparent":
             // Picker/tour arrival at Phobos with Mars clearly visible behind it.
             viewing = true

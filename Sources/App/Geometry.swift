@@ -94,8 +94,9 @@ enum Geo {
         let verts = pts.map { SCNVector3($0.x, $0.y, $0.z) }
         let el = SCNGeometryElement(indices: (0..<UInt32(pts.count)).map { $0 }, primitiveType: .point)
         el.pointSize = size
-        el.minimumPointScreenSpaceRadius = 0.8
-        el.maximumPointScreenSpaceRadius = size
+        // Keep a visible pixel size from a far overview (0.8 pt used to vanish into a mist).
+        el.minimumPointScreenSpaceRadius = max(2.2, size * 0.65)
+        el.maximumPointScreenSpaceRadius = max(size, 4.5)
         let g = SCNGeometry(sources: [SCNGeometrySource(vertices: verts)], elements: [el])
         let m = SCNMaterial()
         m.lightingModel = .constant
