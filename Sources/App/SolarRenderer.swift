@@ -269,7 +269,7 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
     /// relative to the floating origin in Double. Rebuilt only when simulated time has moved.
     private func updateBelt(jd: Double) {
         let wall = CACurrentMediaTime()
-        guard beltPositions.isEmpty || (abs(jd - beltBuiltJD) > 0.02 && wall - beltBuiltWall > 0.1) else { return }
+        guard beltPositions.isEmpty || (abs(jd - beltBuiltJD) > 0.02 && wall - beltBuiltWall > 0.25) else { return }
         beltBuiltJD = jd
         beltBuiltWall = wall
         beltPositions = belt.positions(jd: jd)

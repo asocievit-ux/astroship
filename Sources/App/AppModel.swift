@@ -909,7 +909,7 @@ final class AppModel: ObservableObject {
             tour.startHeldFly(from: .stop(.body(.mars)), to: .stop(.body(.jupiter)), progress: 0.93)
             return
         case "beltover":
-            // Overview from above the Sun (~7 AU out): a clear dotted ring around the Sun.
+            // Overview from above the Sun (~10 AU out): a clear dotted ring around the Sun.
             viewing = true
             showInfo = false
             setOrbitDisplay(.solar)
@@ -918,7 +918,7 @@ final class AppModel: ObservableObject {
             options.orbits = false
             options.belt = true
             viewer.focus = .sun; focus = .sun
-            viewer.distanceKm = 1.0e9
+            viewer.distanceKm = 1.6e9
             viewer.yaw = 0.45
             viewer.pitch = 1.2
             setRate(1)

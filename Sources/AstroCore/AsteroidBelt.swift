@@ -13,7 +13,7 @@ public struct AsteroidBelt: Sendable {
         public var albedo: Double
     }
 
-    public static let defaultCount = 9000
+    public static let defaultCount = 24000
 
     public private(set) var asteroids: [Asteroid] = []
     /// Epoch of the mean anomalies.
