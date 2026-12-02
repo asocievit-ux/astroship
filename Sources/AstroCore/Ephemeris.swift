@@ -100,32 +100,46 @@ public enum Ephemeris {
         case .none: return []
         default:
             let period = Catalog.periodDays(id, jd: jd) ?? 365.25
+            var cache: [Double: V3] = [:]
             func pt(_ f: Double) -> V3 {
                 var x = f
                 x -= x.rounded(.down)
                 if x < 0 { x += 1 }
-                return relativeToParent(id, jd: jd + period * x)
+                if x >= 1 { x -= 1 }
+                if let p = cache[x] { return p }
+                let p = relativeToParent(id, jd: jd + period * x)
+                cache[x] = p
+                return p
             }
             let n0 = max(minCount, 8)
             var fracs: [Double] = (0..<n0).map { Double($0) / Double(n0) }
-            var i = 0
-            while i < fracs.count, fracs.count < maxCount {
+            // Split the worst screen-angle chord first so a close-up of a huge orbit
+            // (Saturn, Neptune) cannot burn the point budget on the first arc and
+            // leave a sharp V on the far side of the near region.
+            let target = maxAngle * 8   // ~0.019 rad
+            func score(_ i: Int) -> Double {
                 let f0 = fracs[i]
                 let f1 = (i + 1 < fracs.count) ? fracs[i + 1] : 1
                 let p0 = pt(f0), p1 = pt(f1)
                 let midF = f0 + 0.5 * (f1 - f0)
                 let pMid = pt(midF)
-                let chord = (p0 + p1) * 0.5
-                let err = length(pMid - chord)
                 let camDist = max(length(cameraParentKm - pMid), 1)
                 let span = length(p1 - p0)
                 let close = closestApproach(p0, p1, cameraParentKm)
-                let nearThreat = close < span * 0.5 && close < camDist * 0.35 && span > camDist * maxAngle
-                if err > camDist * maxAngle || span > camDist * maxAngle * 10 || nearThreat {
-                    fracs.insert(midF, at: i + 1)
-                } else {
-                    i += 1
+                let ang = span / max(close, 1)
+                if close > 4e7 && ang < target * 4 { return 0 }
+                return ang
+            }
+            while fracs.count < maxCount {
+                var bestI = 0, best = 0.0
+                for i in 0..<fracs.count {
+                    let s = score(i)
+                    if s > best { best = s; bestI = i }
                 }
+                if best < target { break }
+                let f0 = fracs[bestI]
+                let f1 = (bestI + 1 < fracs.count) ? fracs[bestI + 1] : 1
+                fracs.insert(f0 + 0.5 * (f1 - f0), at: bestI + 1)
             }
             return fracs.map(pt)
         }
