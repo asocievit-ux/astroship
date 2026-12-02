@@ -170,11 +170,13 @@ public enum Ephemeris {
             }
             // Split any leftover chord that still passes close to the camera
             // (the window can leave a gap to the next coarse vertex).
+            var blocked = Set<Int>()
             while fracs.count < maxCount {
                 fracs.sort()
                 var bestI = -1, bestAng = 0.0
                 let n = fracs.count
                 for i in 0..<n {
+                    if blocked.contains(i) { continue }
                     let f0 = fracs[i]
                     let f1 = (i + 1 < n) ? fracs[i + 1] : fracs[0] + 1
                     let p0 = pt(f0), p1 = pt(f1 >= 1 ? f1 - 1 : f1)
@@ -197,9 +199,14 @@ public enum Ephemeris {
                 var mid = wrap(f0 + 0.5 * (f1 - f0))
                 if exists(mid) { mid = wrap(f0 + 0.25 * (f1 - f0)) }
                 if exists(mid) { mid = wrap(f0 + 0.75 * (f1 - f0)) }
-                if exists(mid) { break }
+                if exists(mid) { mid = wrap(f0 + (1.0 / 3.0) * (f1 - f0)) }
+                if exists(mid) {
+                    blocked.insert(bestI)
+                    continue
+                }
                 let idx = fracs.firstIndex { $0 > mid } ?? fracs.count
                 fracs.insert(mid, at: idx)
+                blocked.removeAll()   // indices shifted; re-evaluate
             }
             fracs.sort()
             return fracs.map(pt)
