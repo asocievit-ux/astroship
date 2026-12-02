@@ -169,9 +169,9 @@ public enum Ephemeris {
                 fracs = uniq
             }
             // Split any leftover chord that still passes close to the camera
-            // (the window can leave a gap to the next coarse vertex, which reads
-            // as a sharp V when its midpoint or closest point is nearby).
+            // (the window can leave a gap to the next coarse vertex).
             while fracs.count < maxCount {
+                fracs.sort()
                 var bestI = -1, bestAng = 0.0
                 let n = fracs.count
                 for i in 0..<n {
@@ -186,23 +186,22 @@ public enum Ephemeris {
                 if bestI < 0 || bestAng < 0.03 { break }
                 let f0 = fracs[bestI]
                 let f1 = (bestI + 1 < fracs.count) ? fracs[bestI + 1] : fracs[0] + 1
-                var mid = 0.5 * (f0 + f1)
-                mid -= mid.rounded(.down)
-                if mid < 0 { mid += 1 }
-                if mid >= 1 { mid -= 1 }
-                if fracs.contains(where: { abs($0 - mid) < 1e-12 }) {
-                    mid = f0 + 0.25 * (f1 - f0)
-                    mid -= mid.rounded(.down)
-                    if mid < 0 { mid += 1 }
-                    if mid >= 1 { mid -= 1 }
-                    if fracs.contains(where: { abs($0 - mid) < 1e-12 }) { break }
+                func wrap(_ x: Double) -> Double {
+                    var f = x
+                    f -= f.rounded(.down)
+                    if f < 0 { f += 1 }
+                    if f >= 1 { f -= 1 }
+                    return f
                 }
-                if bestI == fracs.count - 1 {
-                    if mid > fracs[bestI] { fracs.append(mid) } else { fracs.insert(mid, at: 0) }
-                } else {
-                    fracs.insert(mid, at: bestI + 1)
-                }
+                func exists(_ f: Double) -> Bool { fracs.contains { abs($0 - f) < 1e-12 } }
+                var mid = wrap(f0 + 0.5 * (f1 - f0))
+                if exists(mid) { mid = wrap(f0 + 0.25 * (f1 - f0)) }
+                if exists(mid) { mid = wrap(f0 + 0.75 * (f1 - f0)) }
+                if exists(mid) { break }
+                let idx = fracs.firstIndex { $0 > mid } ?? fracs.count
+                fracs.insert(mid, at: idx)
             }
+            fracs.sort()
             return fracs.map(pt)
         }
     }
