@@ -265,8 +265,12 @@ final class AppModel: ObservableObject {
     private func screenPointOnLine(_ id: BodyID) -> CGPoint? {
         guard let line = viewer.tapLines[id] else { return nil }
         let size = viewer.viewSize
-        let inside = renderer.screenPieces(line, viewSize: size).flatMap { $0 }.filter {
-            $0.x > 40 && $0.x < Double(size.width) - 40 && $0.y > 120 && $0.y < Double(size.height) - 160
+        let w = Double(size.width), h = Double(size.height)
+        var inside: [SIMD2<Double>] = []
+        for piece in renderer.screenPieces(line, viewSize: size) {
+            for q in piece where q.x > 40 && q.x < w - 40 && q.y > 120 && q.y < h - 160 {
+                inside.append(q)
+            }
         }
         guard !inside.isEmpty else { return nil }
         let q = inside[inside.count / 2]
