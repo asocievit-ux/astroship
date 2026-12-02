@@ -560,6 +560,8 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             return nil
         }()
         let focusKm: V3 = locked?.position ?? st[state.focus]
+        let camPos: SIMD3<Float>
+        let zNear: Double
 
         // Bodies: place first; visibility / fade runs after zNear is known.
         for body in Catalog.all {
