@@ -166,6 +166,35 @@ public enum Ephemeris {
                 }
                 fracs = uniq
             }
+            // Split any leftover chord that still passes close to the camera
+            // (the window can leave a gap to the next coarse vertex, which reads
+            // as a sharp V when its midpoint or closest point is nearby).
+            while fracs.count < maxCount {
+                var bestI = -1, bestAng = 0.0
+                let n = fracs.count
+                for i in 0..<n {
+                    let f0 = fracs[i]
+                    let f1 = (i + 1 < n) ? fracs[i + 1] : fracs[0] + 1
+                    let p0 = pt(f0), p1 = pt(f1 >= 1 ? f1 - 1 : f1)
+                    let close = closestApproach(p0, p1, cameraParentKm)
+                    if close > 8e6 { continue }
+                    let ang = length(p1 - p0) / max(close, 1)
+                    if ang > bestAng { bestAng = ang; bestI = i }
+                }
+                if bestI < 0 || bestAng < 0.03 { break }
+                let f0 = fracs[bestI]
+                let f1 = (bestI + 1 < fracs.count) ? fracs[bestI + 1] : fracs[0] + 1
+                var mid = 0.5 * (f0 + f1)
+                mid -= mid.rounded(.down)
+                if mid < 0 { mid += 1 }
+                if mid >= 1 { mid -= 1 }
+                if fracs.contains(where: { abs($0 - mid) < 1e-12 }) { break }
+                if bestI == fracs.count - 1 {
+                    if mid > fracs[bestI] { fracs.append(mid) } else { fracs.insert(mid, at: 0) }
+                } else {
+                    fracs.insert(mid, at: bestI + 1)
+                }
+            }
             return fracs.map(pt)
         }
     }

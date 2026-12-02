@@ -100,10 +100,9 @@ final class OrbitPrecisionTests: XCTestCase {
             let n = s.pts.count
             for i in 0..<n {
                 let a = s.pts[i], b = s.pts[(i + 1) % n]
-                let mid = (a + b) * 0.5
-                let camDist = max(length(camParent - mid), 1)
-                if camDist > 5e6 { continue }
-                maxAngle = max(maxAngle, length(b - a) / camDist)
+                let close = max(Ephemeris.closestApproach(a, b, camParent), 1)
+                if close > 8e6 { continue }
+                maxAngle = max(maxAngle, length(b - a) / close)
             }
             XCTAssertLessThan(maxAngle, 0.05, "\(id) near-camera chords too coarse (\(maxAngle) rad)")
         }

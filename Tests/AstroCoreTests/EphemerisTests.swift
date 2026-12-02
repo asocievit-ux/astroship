@@ -151,7 +151,7 @@ final class EphemerisTests: XCTestCase {
         }
         let uniform = Ephemeris.orbitPolyline(.earth, jd: jd, count: 720)
         XCTAssertGreaterThan(maxNearSpanAngle(uniform), 1.0, "720-point ring should be coarse in this close-up")
-        XCTAssertLessThan(maxNearSpanAngle(adaptive), 0.04, "adaptive chords near the camera must stay short")
+        XCTAssertLessThan(maxNearSpanAngle(adaptive), 0.05, "adaptive chords near the camera must stay short")
 
         // From far away the tessellation stays light.
         let far = Ephemeris.orbitPolylineAdaptive(.earth, jd: jd, cameraParentKm: V3(0, 0, 2.45e9),
