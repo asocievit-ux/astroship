@@ -74,17 +74,61 @@ public enum Ephemeris {
         return body.rotation.bodyToEcliptic(jd: state.jd)
     }
 
+    /// Closed parent-relative point on the osculating orbit at `jd` (km).
+    /// Fraction 0 (and 1) equals `relativeToParent(id, jd)` so the body sits on the path.
+    /// Planets and Earth use elements frozen at `jd` (mean anomaly advanced by `fraction`),
+    /// not a time-step of `periodDays` — the JPL rates make that time-sampled path miss
+    /// the starting point by ~1e6 km (Saturn) to ~1.8e7 km (Neptune), which showed up as a
+    /// sharp V right at the body and could not be split away in parameter space.
+    public static func orbitSample(_ id: BodyID, jd: Double, fraction: Double) -> V3 {
+        var f = fraction
+        f -= f.rounded(.down)
+        if f < 0 { f += 1 }
+        if f >= 1 { f -= 1 }
+        switch Catalog.body(id).orbit {
+        case .none:
+            return .zero
+        case .planet(let p):
+            return frozenPlanet(p, jd: jd, fraction: f)
+        case .earth:
+            let offset = LunarTheory.geocentric(jd: jd) / (1 + LunarTheory.earthMoonMassRatio)
+            return frozenPlanet(.emb, jd: jd, fraction: f) - offset
+        case .moon:
+            let period = Catalog.periodDays(id, jd: jd) ?? 27.321661
+            return closedTimeSample(id, jd: jd, fraction: f, period: period)
+        case .satellite(let s):
+            return s.position(jd: jd + s.periodDays * f)
+        case .heliocentric(let o):
+            return o.position(jd: jd + o.periodDays * f)
+        }
+    }
+
+    private static func frozenPlanet(_ p: PlanetTheory.Planet, jd: Double, fraction: Double) -> V3 {
+        let el = PlanetTheory.elements(p, jd: jd)
+        let (x, y) = Kepler.planePosition(a: el.a, e: el.e, M: rad(el.M) + 2 * .pi * fraction)
+        return Kepler.toReference(x: x, y: y, argPeri: rad(el.w), node: rad(el.node), incl: rad(el.i)) * Frames.au
+    }
+
+    /// ELP (and any other non-frozen theory) may not close after one catalogue period.
+    /// Subtract the residual linearly so fraction 1 returns to the starting point.
+    private static func closedTimeSample(_ id: BodyID, jd: Double, fraction f: Double, period: Double) -> V3 {
+        let p0 = relativeToParent(id, jd: jd)
+        if f <= 0 { return p0 }
+        let p = relativeToParent(id, jd: jd + period * f)
+        let pEnd = relativeToParent(id, jd: jd + period)
+        return p - (pEnd - p0) * f
+    }
+
     /// Orbit polyline for display: heliocentric for Sun-orbiting bodies, planetocentric for moons (km).
-    /// Samples the same `relativeToParent` used to place the body, over one period, with index 0
-    /// equal to the current position so the body sits on the drawn path at `jd`.
+    /// Samples the closed osculating path at `jd`, with index 0 equal to the current position
+    /// so the body sits on the drawn path.
     public static func orbitPolyline(_ id: BodyID, jd: Double, count: Int = 720) -> [V3] {
         switch Catalog.body(id).orbit {
         case .none: return []
         default:
-            let period = Catalog.periodDays(id, jd: jd) ?? 365.25
             let n = max(count, 3)
             return (0..<n).map { k in
-                relativeToParent(id, jd: jd + period * Double(k) / Double(n))
+                orbitSample(id, jd: jd, fraction: Double(k) / Double(n))
             }
         }
     }
@@ -99,7 +143,6 @@ public enum Ephemeris {
         switch Catalog.body(id).orbit {
         case .none: return []
         default:
-            let period = Catalog.periodDays(id, jd: jd) ?? 365.25
             var cache: [Double: V3] = [:]
             func pt(_ f: Double) -> V3 {
                 var x = f
@@ -107,7 +150,7 @@ public enum Ephemeris {
                 if x < 0 { x += 1 }
                 if x >= 1 { x -= 1 }
                 if let p = cache[x] { return p }
-                let p = relativeToParent(id, jd: jd + period * x)
+                let p = orbitSample(id, jd: jd, fraction: x)
                 cache[x] = p
                 return p
             }

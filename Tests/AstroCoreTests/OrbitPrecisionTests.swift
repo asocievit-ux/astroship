@@ -107,4 +107,19 @@ final class OrbitPrecisionTests: XCTestCase {
             XCTAssertLessThan(maxAngle, 0.05, "\(id) near-camera chords too coarse (\(maxAngle) rad)")
         }
     }
+
+    func testOsculatingOrbitIsClosedAtTheBody() {
+        for id in [BodyID.saturn, .neptune, .earth, .moon] {
+            let a = Ephemeris.orbitSample(id, jd: jd, fraction: 0)
+            let b = Ephemeris.orbitSample(id, jd: jd, fraction: 1)
+            let rel = Ephemeris.relativeToParent(id, jd: jd)
+            XCTAssertLessThan(length(a - rel), 1e-3, "\(id) fraction 0 off the body")
+            XCTAssertLessThan(length(b - rel), 1e-3, "\(id) fraction 1 must meet the body")
+            let pts = Ephemeris.orbitPolyline(id, jd: jd, count: 256)
+            XCTAssertLessThan(length(pts[0] - rel), 1e-3)
+            let wrap = length(pts[pts.count - 1] - pts[0])
+            let step = length(pts[1] - pts[0])
+            XCTAssertLessThan(wrap, step * 3, "\(id) wrap chord \(wrap) km vs step \(step) km")
+        }
+    }
 }
