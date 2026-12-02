@@ -46,37 +46,34 @@ final class OrbitPrecisionTests: XCTestCase {
         let focus = parent + p
         let cam = focus + outward * outwardKm - tangent * alongKm
         let pts = Ephemeris.orbitPolylineAdaptive(id, jd: jd, cameraParentKm: cam - parent,
-                                                  minCount: 256, maxCount: 1600)
+                                                  minCount: 256, maxCount: 2400)
         return (focus, cam, parent, pts)
     }
 
-    private func nearErrors(id: BodyID, outwardKm: Double, alongKm: Double, nearKm: Double)
-        -> (naive: Double, fixed: Double, origin: V3, nearCount: Int) {
-        let s = closeCamera(on: id, outwardKm: outwardKm, alongKm: alongKm)
-        // Origin: closest polyline vertex to the camera, in the parent frame.
-        let camParent = s.cam - s.parent
-        var origin = s.pts[0]
-        var best = length(s.pts[0] - camParent)
-        for p in s.pts {
-            let d = length(p - camParent)
-            if d < best { best = d; origin = p }
-        }
+    /// Sample parent-frame points near the planet (independent of tessellation) and
+    /// compare naive world-space Float addition to the camera-origin fix.
+    private func sampleFloatError(id: BodyID) -> (naive: Double, fixed: Double, count: Int) {
+        let period = Catalog.periodDays(id, jd: jd) ?? 365.25
+        let body = Ephemeris.relativeToParent(id, jd: jd)
+        let parent = Ephemeris.position(.sun, jd: jd)
+        let focus = parent + body
+        let origin = body
         var naiveMax = 0.0, fixedMax = 0.0, n = 0
-        for p in s.pts {
-            let worldKm = s.parent + p
-            if length(worldKm - s.cam) > nearKm { continue }
+        // A few hundred thousand km along the orbit, where the user saw the jitter/kinks.
+        for k in -24...24 {
+            if k == 0 { continue }
+            let p = Ephemeris.relativeToParent(id, jd: jd + period * Double(k) * 0.00002)
             n += 1
-            let truth = trueScene(worldKm - s.focus)
-            naiveMax = max(naiveMax, errKm(naiveWorld(parentKm: s.parent, localKm: p, focusKm: s.focus), truth))
-            fixedMax = max(fixedMax, errKm(fixedWorld(parentKm: s.parent, originKm: origin, localKm: p, focusKm: s.focus), truth))
+            let truth = trueScene(parent + p - focus)
+            naiveMax = max(naiveMax, errKm(naiveWorld(parentKm: parent, localKm: p, focusKm: focus), truth))
+            fixedMax = max(fixedMax, errKm(fixedWorld(parentKm: parent, originKm: origin, localKm: p, focusKm: focus), truth))
         }
-        return (naiveMax, fixedMax, origin, n)
+        return (naiveMax, fixedMax, n)
     }
 
     func testSaturnCloseUpNaiveFloatJittersAndOriginFixIsSmooth() {
-        // Camera a few Saturn-radii out, looking along the orbit — the user's zigzag case.
-        let e = nearErrors(id: .saturn, outwardKm: 80_000, alongKm: 200_000, nearKm: 2.0e6)
-        XCTAssertGreaterThan(e.nearCount, 8)
+        let e = sampleFloatError(id: .saturn)
+        XCTAssertGreaterThan(e.count, 8)
         // ULP at ~9.5 AU (1.4e6 scene units) is ~125 km; cancellation makes this visible
         // as a sawtooth that gets worse closer to the planet.
         XCTAssertGreaterThan(e.naive, 40, "expected large Float32 cancellation near Saturn, got \(e.naive) km")
@@ -85,8 +82,8 @@ final class OrbitPrecisionTests: XCTestCase {
     }
 
     func testNeptuneCloseUpNaiveFloatKinksAndOriginFixIsSmooth() {
-        let e = nearErrors(id: .neptune, outwardKm: 60_000, alongKm: 180_000, nearKm: 2.5e6)
-        XCTAssertGreaterThan(e.nearCount, 8)
+        let e = sampleFloatError(id: .neptune)
+        XCTAssertGreaterThan(e.count, 8)
         // ULP at ~30 AU (~4.5e6 scene units) is ~500 km — sharp corners on the polyline.
         XCTAssertGreaterThan(e.naive, 150, "expected large Float32 cancellation near Neptune, got \(e.naive) km")
         XCTAssertLessThan(e.fixed, 2, "origin-relative Float vertices should stay within 2 km, got \(e.fixed) km")
@@ -97,7 +94,7 @@ final class OrbitPrecisionTests: XCTestCase {
         for id in [BodyID.saturn, BodyID.neptune] {
             let s = closeCamera(on: id, outwardKm: 80_000, alongKm: 200_000)
             XCTAssertGreaterThan(s.pts.count, 16)
-            XCTAssertLessThanOrEqual(s.pts.count, 1600)
+            XCTAssertLessThanOrEqual(s.pts.count, 2400)
             var maxAngle = 0.0
             let camParent = s.cam - s.parent
             let n = s.pts.count

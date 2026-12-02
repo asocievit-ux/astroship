@@ -95,7 +95,7 @@ public enum Ephemeris {
     /// smooth curve without a heavy per-frame ribbon mesh. Cap `maxCount` to stay light.
     public static func orbitPolylineAdaptive(_ id: BodyID, jd: Double, cameraParentKm: V3,
                                              maxAngle: Double = 0.0024,
-                                             minCount: Int = 256, maxCount: Int = 1600) -> [V3] {
+                                             minCount: Int = 256, maxCount: Int = 2400) -> [V3] {
         switch Catalog.body(id).orbit {
         case .none: return []
         default:
@@ -113,35 +113,53 @@ public enum Ephemeris {
             }
             let n0 = max(minCount, 8)
             var fracs: [Double] = (0..<n0).map { Double($0) / Double(n0) }
-            // Split the worst screen-angle chord first so a close-up of a huge orbit
-            // (Saturn, Neptune) cannot burn the point budget on the first arc and
-            // leave a sharp V on the far side of the near region.
-            let target = maxAngle * 8   // ~0.019 rad
-            func score(_ i: Int) -> Double {
+            // Closest point on the coarse ring (including the wrap), then fill a
+            // window around it so a huge orbit cannot leave a sharp V beside the camera.
+            var fC = 0.0, camD = Double.infinity
+            for i in 0..<n0 {
                 let f0 = fracs[i]
-                let f1 = (i + 1 < fracs.count) ? fracs[i + 1] : 1
-                let p0 = pt(f0), p1 = pt(f1)
-                let midF = f0 + 0.5 * (f1 - f0)
-                let pMid = pt(midF)
-                let camDist = max(length(cameraParentKm - pMid), 1)
-                let span = length(p1 - p0)
-                let close = closestApproach(p0, p1, cameraParentKm)
-                let ang = span / max(close, 1)
-                if close > 4e7 && ang < target * 4 { return 0 }
-                return ang
-            }
-            while fracs.count < maxCount {
-                var bestI = 0, best = 0.0
-                for i in 0..<fracs.count {
-                    let s = score(i)
-                    if s > best { best = s; bestI = i }
+                let f1 = (i + 1 < n0) ? fracs[i + 1] : 1
+                let p0 = pt(f0), p1 = pt(f1 >= 1 ? 0 : f1)
+                let ab = p1 - p0
+                let l2 = length_squared(ab)
+                let t = l2 < 1e-12 ? 0.0 : min(1, max(0, dot(cameraParentKm - p0, ab) / l2))
+                let d = length(cameraParentKm - (p0 + ab * t))
+                if d < camD {
+                    camD = d
+                    var f = f0 + t * (f1 - f0)
+                    f -= f.rounded(.down)
+                    if f < 0 { f += 1 }
+                    if f >= 1 { f -= 1 }
+                    fC = f
                 }
-                if best < target { break }
-                let f0 = fracs[bestI]
-                let f1 = (bestI + 1 < fracs.count) ? fracs[bestI + 1] : 1
-                fracs.insert(f0 + 0.5 * (f1 - f0), at: bestI + 1)
             }
-            return fracs.map(pt)
+            camD = max(camD, 1)
+            let radius = max(length(pt(fC)), 1)
+            let windowKm = max(camD * 25, 6.0e5)
+            let halfF = min(0.45, windowKm / (2 * .pi * radius))
+            let spacingKm = max(camD * 0.01, 250)
+            let budget = max(maxCount - n0, 0)
+            let nWin = min(budget, max(16, Int((2 * windowKm) / spacingKm)))
+            if nWin > 0, halfF > 0 {
+                for k in 0..<nWin {
+                    var f = fC - halfF + (2 * halfF) * (Double(k) + 0.5) / Double(nWin)
+                    f -= f.rounded(.down)
+                    if f < 0 { f += 1 }
+                    if f >= 1 { f -= 1 }
+                    fracs.append(f)
+                }
+            }
+            fracs.sort()
+            var uniq: [Double] = []
+            uniq.reserveCapacity(fracs.count)
+            for f in fracs {
+                if let last = uniq.last {
+                    let d = abs(f - last)
+                    if d < 1e-12 || abs(d - 1) < 1e-12 { continue }
+                }
+                uniq.append(f)
+            }
+            return uniq.map(pt)
         }
     }
 

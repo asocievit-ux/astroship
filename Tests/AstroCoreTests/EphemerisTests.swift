@@ -133,7 +133,7 @@ final class EphemerisTests: XCTestCase {
 
         let adaptive = Ephemeris.orbitPolylineAdaptive(.earth, jd: jd, cameraParentKm: cam)
         XCTAssertGreaterThan(adaptive.count, 16)
-        XCTAssertLessThanOrEqual(adaptive.count, 1600)
+        XCTAssertLessThanOrEqual(adaptive.count, 2400)
 
         // Near the camera, no long straight chord (the 720-point uniform ring has
         // ~1.3 million km segments, which look like straight lines in a close-up).
