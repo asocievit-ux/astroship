@@ -46,7 +46,7 @@ final class OrbitPrecisionTests: XCTestCase {
         let focus = parent + p
         let cam = focus + outward * outwardKm - tangent * alongKm
         let pts = Ephemeris.orbitPolylineAdaptive(id, jd: jd, cameraParentKm: cam - parent,
-                                                  minCount: 256, maxCount: 2400)
+                                                  minCount: 256, maxCount: 3200)
         return (focus, cam, parent, pts)
     }
 
@@ -94,7 +94,7 @@ final class OrbitPrecisionTests: XCTestCase {
         for id in [BodyID.saturn, BodyID.neptune] {
             let s = closeCamera(on: id, outwardKm: 80_000, alongKm: 200_000)
             XCTAssertGreaterThan(s.pts.count, 16)
-            XCTAssertLessThanOrEqual(s.pts.count, 2400)
+            XCTAssertLessThanOrEqual(s.pts.count, 3200)
             var maxAngle = 0.0
             let camParent = s.cam - s.parent
             let n = s.pts.count

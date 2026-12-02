@@ -333,7 +333,7 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             if !shouldRebuildOrbit(body, jd: jd, camParent: camParent) { continue }
             let kind = body.kind
             let minN = kind == .moon ? 192 : (kind == .comet ? 360 : 256)
-            let maxN = kind == .moon ? 1024 : 2400
+            let maxN = kind == .moon ? 1024 : 3200
             let pts = Ephemeris.orbitPolylineAdaptive(body.id, jd: jd, cameraParentKm: camParent,
                                                       minCount: minN, maxCount: maxN)
             guard let first = pts.first, pts.count >= 3 else { continue }

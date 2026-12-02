@@ -95,7 +95,7 @@ public enum Ephemeris {
     /// smooth curve without a heavy per-frame ribbon mesh. Cap `maxCount` to stay light.
     public static func orbitPolylineAdaptive(_ id: BodyID, jd: Double, cameraParentKm: V3,
                                              maxAngle: Double = 0.0024,
-                                             minCount: Int = 256, maxCount: Int = 2400) -> [V3] {
+                                             minCount: Int = 256, maxCount: Int = 3200) -> [V3] {
         switch Catalog.body(id).orbit {
         case .none: return []
         default:
@@ -113,8 +113,6 @@ public enum Ephemeris {
             }
             let n0 = max(minCount, 8)
             var fracs: [Double] = (0..<n0).map { Double($0) / Double(n0) }
-            // Closest point on the coarse ring (including the wrap), then fill a
-            // window around it so a huge orbit cannot leave a sharp V beside the camera.
             var fC = 0.0, camD = Double.infinity
             for i in 0..<n0 {
                 let f0 = fracs[i]
@@ -135,31 +133,40 @@ public enum Ephemeris {
             }
             camD = max(camD, 1)
             let radius = max(length(pt(fC)), 1)
-            let windowKm = max(camD * 25, 6.0e5)
-            let halfF = min(0.45, windowKm / (2 * .pi * radius))
-            let spacingKm = max(camD * 0.01, 250)
-            let budget = max(maxCount - n0, 0)
-            let nWin = min(budget, max(16, Int((2 * windowKm) / spacingKm)))
-            if nWin > 0, halfF > 0 {
-                for k in 0..<nWin {
-                    var f = fC - halfF + (2 * halfF) * (Double(k) + 0.5) / Double(nWin)
-                    f -= f.rounded(.down)
-                    if f < 0 { f += 1 }
-                    if f >= 1 { f -= 1 }
-                    fracs.append(f)
+            // Far from the path the coarse ring is already a smooth curve on screen.
+            // Only add a dense window when the camera is close enough for long chords
+            // to read as corners or a zigzag.
+            if camD < 0.2 * radius, maxCount > n0 {
+                func addWindow(halfKm: Double, spacingKm: Double, cap: Int) {
+                    guard cap > 0, halfKm > 0, spacingKm > 0 else { return }
+                    let halfF = min(0.45, halfKm / (2 * .pi * radius))
+                    let nWin = min(cap, max(16, Int((2 * halfKm) / spacingKm)))
+                    for k in 0..<nWin {
+                        var f = fC - halfF + (2 * halfF) * (Double(k) + 0.5) / Double(nWin)
+                        f -= f.rounded(.down)
+                        if f < 0 { f += 1 }
+                        if f >= 1 { f -= 1 }
+                        fracs.append(f)
+                    }
                 }
-            }
-            fracs.sort()
-            var uniq: [Double] = []
-            uniq.reserveCapacity(fracs.count)
-            for f in fracs {
-                if let last = uniq.last {
-                    let d = abs(f - last)
-                    if d < 1e-12 || abs(d - 1) < 1e-12 { continue }
+                let budget = maxCount - n0
+                let inner = max(camD * 20, 8.0e5)
+                let innerN = min(max(Int(budget * 0.75), 16), budget)
+                addWindow(halfKm: inner, spacingKm: max(camD * 0.01, 250), cap: innerN)
+                addWindow(halfKm: max(camD * 80, 8.0e6), spacingKm: max(camD * 0.04, 800), cap: budget - innerN)
+                fracs.sort()
+                var uniq: [Double] = []
+                uniq.reserveCapacity(fracs.count)
+                for f in fracs {
+                    if let last = uniq.last {
+                        let d = abs(f - last)
+                        if d < 1e-12 || abs(d - 1) < 1e-12 { continue }
+                    }
+                    uniq.append(f)
                 }
-                uniq.append(f)
+                fracs = uniq
             }
-            return uniq.map(pt)
+            return fracs.map(pt)
         }
     }
 
