@@ -151,7 +151,7 @@ public enum Ephemeris {
                 }
                 let budget = maxCount - n0
                 let inner = max(camD * 20, 8.0e5)
-                let innerN = min(max(Int(budget * 0.75), 16), budget)
+                let innerN = min(max(Int(Double(budget) * 0.75), 16), budget)
                 addWindow(halfKm: inner, spacingKm: max(camD * 0.01, 250), cap: innerN)
                 addWindow(halfKm: max(camD * 80, 8.0e6), spacingKm: max(camD * 0.04, 800), cap: budget - innerN)
                 fracs.sort()
