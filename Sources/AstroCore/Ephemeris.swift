@@ -149,7 +149,9 @@ public enum Ephemeris {
                         fracs.append(f)
                     }
                 }
-                let budget = maxCount - n0
+                // Leave a reserve so gap chords next to the window can still be split.
+                let splitReserve = min(400, max(0, (maxCount - n0) / 5))
+                let budget = max(maxCount - n0 - splitReserve, 0)
                 let inner = max(camD * 20, 8.0e5)
                 let innerN = min(max(Int(Double(budget) * 0.75), 16), budget)
                 addWindow(halfKm: inner, spacingKm: max(camD * 0.01, 250), cap: innerN)
@@ -188,7 +190,13 @@ public enum Ephemeris {
                 mid -= mid.rounded(.down)
                 if mid < 0 { mid += 1 }
                 if mid >= 1 { mid -= 1 }
-                if fracs.contains(where: { abs($0 - mid) < 1e-12 }) { break }
+                if fracs.contains(where: { abs($0 - mid) < 1e-12 }) {
+                    mid = f0 + 0.25 * (f1 - f0)
+                    mid -= mid.rounded(.down)
+                    if mid < 0 { mid += 1 }
+                    if mid >= 1 { mid -= 1 }
+                    if fracs.contains(where: { abs($0 - mid) < 1e-12 }) { break }
+                }
                 if bestI == fracs.count - 1 {
                     if mid > fracs[bestI] { fracs.append(mid) } else { fracs.insert(mid, at: 0) }
                 } else {
