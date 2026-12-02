@@ -51,8 +51,21 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
     private static let appearFadeSeconds: CFTimeInterval = 1.5
     private let sunTrailNode = SCNNode()
     private let beltNode = SCNNode()
-    private var belt: [(a: Float, n: Float, m0: Float, rot: simd_float3x3)] = []
-    private var beltBuiltJD = -1.0
+    /// Real-scale main belt (AstroCore); positions are Sun-relative km.
+    private let belt = AsteroidBelt()
+    private var beltPositions: [V3] = []
+    private var beltBuiltJD = -Double.greatestFiniteMagnitude
+    private var beltBuiltWall: CFTimeInterval = 0
+    private static let beltMaterial: SCNMaterial = {
+        let m = SCNMaterial()
+        m.lightingModel = .constant
+        m.diffuse.contents = UIColor.white
+        m.blendMode = .add
+        m.writesToDepthBuffer = false
+        return m
+    }()
+    /// On-screen point radii (pixels) the visible asteroids are binned into.
+    private static let beltRadii: [Float] = [1.0, 1.3, 1.7, 2.2, 2.6, 3.1, 3.7, 4.4, 5.2, 6.2, 7.5, 9.5, 12, 16, 21, 28, 37, 50, 66, 90]
     private var cometTails: [BodyID: SCNNode] = [:]
     private var sunGlow = SCNNode()
     private var lastMode: FrameMode?
@@ -244,34 +257,67 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
     }
 
     private func buildBelt() {
-        var rng = SystemRandomNumberGenerator()
-        belt.removeAll()
-        for _ in 0..<2600 {
-            // main belt 2.1 - 3.3 au, avoiding the Kirkwood gaps roughly
-            var a = Float.random(in: 2.1...3.3, using: &rng)
-            if abs(a - 2.5) < 0.03 || abs(a - 2.82) < 0.03 || abs(a - 2.95) < 0.02 { a += 0.06 }
-            let inc = Float.random(in: -1...1, using: &rng) * Float.random(in: 0...1, using: &rng) * 0.3
-            let node = Float.random(in: 0...(2 * .pi), using: &rng)
-            let m0 = Float.random(in: 0...(2 * .pi), using: &rng)
-            let n = Float(Kepler.gaussK) / powf(a, 1.5)          // rad/day
-            let rz = simd_float3x3(simd_quatf(angle: node, axis: SIMD3(0, 0, 1)))
-            let rx = simd_float3x3(simd_quatf(angle: inc, axis: SIMD3(1, 0, 0)))
-            belt.append((a, n, m0, rz * rx))
-        }
-        // Particles only: no ring line, with or without orbits.
+        // Particles only: no ring line, no exaggerated sizes (see AsteroidBelt).
         beltNode.simdOrientation = Mat3.identity.sceneQuaternion
+        beltNode.renderingOrder = 5
     }
 
-    private func updateBelt(jd: Double) {
-        guard abs(jd - beltBuiltJD) > 0.05 || beltNode.geometry == nil else { return }
-        beltBuiltJD = jd
-        let d = Float((jd - AstroTime.j2000).truncatingRemainder(dividingBy: 1_000_000))
-        let au = Float(Frames.au / Self.unitKm)
-        let pts: [SIMD3<Float>] = belt.map { b in
-            let m = b.m0 + b.n * d
-            return b.rot * SIMD3<Float>(cos(m) * b.a * au, sin(m) * b.a * au, 0)
+    /// Draw the asteroids that are bright enough to see from the camera this frame, each as
+    /// bright as it would really look (faint star-like point) or as its true disc when the camera
+    /// is right next to it. From far away nothing passes, so the belt is simply not drawn.
+    /// Vertices are relative to the floating origin (focus) and computed in Double.
+    private func updateBelt(jd: Double, sunKm: V3, focusKm: V3, cameraKm: V3, viewportHeightPx: Double) {
+        // Re-solve the 24k orbits when time has moved, at most ~10 times a second.
+        let wall = CACurrentMediaTime()
+        if beltPositions.isEmpty || (abs(jd - beltBuiltJD) > 0.02 && wall - beltBuiltWall > 0.1) {
+            beltBuiltJD = jd
+            beltBuiltWall = wall
+            beltPositions = belt.positions(jd: jd)
         }
-        beltNode.geometry = Geo.points(pts, size: 3.4, color: UIColor(white: 0.82, alpha: 1))
+        let camSun = cameraKm - sunKm
+        let vis = belt.visible(positions: beltPositions, camera: camSun)
+        guard !vis.isEmpty else {
+            beltNode.geometry = nil
+            return
+        }
+        let fov = Double(cameraFovRadians)
+        let focal = max(viewportHeightPx, 1) / 2 / tan(fov / 2)   // pixels per radian
+        let pixelScale = max(1, viewportHeightPx / max(Double(state.viewSize.height), 1))
+        var verts: [SCNVector3] = []
+        var colors: [SIMD4<Float>] = []
+        var bins = [[UInt32]](repeating: [], count: Self.beltRadii.count)
+        verts.reserveCapacity(vis.count); colors.reserveCapacity(vis.count)
+        for (k, m) in vis {
+            let pKm = beltPositions[k] + sunKm
+            let rel = (pKm - focusKm).sceneUnits
+            let dist = max(length(beltPositions[k] - camSun), 1)
+            // Star-like point for unresolved asteroids; true angular radius once resolved.
+            let starR = AsteroidBelt.pointRadius(magnitude: m) * pixelScale
+            let discR = belt.asteroids[k].diameterKm * 0.5 / dist * focal
+            let rPx = Float(max(starR, discR))
+            let bin = Self.beltRadii.lastIndex { $0 <= rPx } ?? 0
+            let b = Float(discR > starR ? 1 : AsteroidBelt.brightness(magnitude: m))
+            let tint: SIMD3<Float> = belt.asteroids[k].albedo > 0.12 ? SIMD3(0.86, 0.80, 0.72) : SIMD3(0.72, 0.72, 0.74)
+            bins[bin].append(UInt32(verts.count))
+            verts.append(SCNVector3(rel.x, rel.y, rel.z))
+            colors.append(SIMD4<Float>(tint * b, 1))
+        }
+        let colorData = colors.withUnsafeBufferPointer { Data(buffer: $0) }
+        let colorSource = SCNGeometrySource(data: colorData, semantic: .color, vectorCount: colors.count,
+                                            usesFloatComponents: true, componentsPerVector: 4,
+                                            bytesPerComponent: MemoryLayout<Float>.size, dataOffset: 0,
+                                            dataStride: MemoryLayout<SIMD4<Float>>.stride)
+        var elements: [SCNGeometryElement] = []
+        for (i, idx) in bins.enumerated() where !idx.isEmpty {
+            let el = SCNGeometryElement(indices: idx, primitiveType: .point)
+            el.pointSize = 1e-6
+            el.minimumPointScreenSpaceRadius = CGFloat(Self.beltRadii[i])
+            el.maximumPointScreenSpaceRadius = CGFloat(Self.beltRadii[i])
+            elements.append(el)
+        }
+        let g = SCNGeometry(sources: [SCNGeometrySource(vertices: verts), colorSource], elements: elements)
+        g.materials = elements.map { _ in Self.beltMaterial }
+        beltNode.geometry = g
     }
 
     // MARK: Orbits and trails
@@ -525,6 +571,7 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
                 if state.approachFinished(now: now) { state.finishApproach(pose, at: st) }
                 return pose
             }
+            if let player = state.tourPlayer { return player(now, st) }
             // Continue the arrival pose, locked to the moving body — do not snap to the orbit camera.
             if let pose = state.followPose() { return pose }
             if let p = state.customPose { return p }
@@ -596,12 +643,15 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         updateOrbits(st: st, focusKm: focusKm, cameraKm: camEcl, options: options, show: showOrbits, tap: &tap)
         updateTrails(jd: jd, sunRel: sunRel, options: options, show: options.trails && mode == .galactic, tap: &tap)
         state.tapLines = tap
-        // Belt: screen-space particles only (no ring line), at every zoom, orbits on or off.
+        // Belt: real-scale asteroids, drawn only as bright as they really look from here
+        // (invisible from far away, faint points close in). Orbits on or off.
         let showBelt = options.belt
         beltNode.isHidden = !showBelt
         if showBelt {
-            beltNode.simdPosition = (st[.sun] - focusKm).sceneUnits
-            updateBelt(jd: jd)
+            beltNode.simdPosition = .zero
+            let vpH = Double(renderer.currentViewport.height)
+            updateBelt(jd: jd, sunKm: st[.sun], focusKm: focusKm, cameraKm: camEcl,
+                       viewportHeightPx: vpH > 0 ? vpH : Double(state.viewSize.height) * 3)
         }
 
         // Comet tails point away from the Sun; length grows near perihelion.

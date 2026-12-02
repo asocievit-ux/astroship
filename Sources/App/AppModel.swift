@@ -735,8 +735,8 @@ final class AppModel: ObservableObject {
             setRate(1)
             return
         case "beltfar":
-            // Far heliocentric overview (~53 AU) where the belt used to be culled
-            // and the remaining points shrank to a sub-pixel mist.
+            // Far heliocentric overview (~53 AU). Build 39: the real-scale belt is invisible
+            // from here (asteroids far below the brightness limit).
             viewing = true
             showInfo = false
             setOrbitDisplay(.solar)
@@ -895,6 +895,38 @@ final class AppModel: ObservableObject {
         case "tour2":
             startTour(course: [.scenic(.earthMars)], flyToFirst: false)
             viewing = true
+            return
+        case "tourcomfort":
+            // Build 39 comfort flight Mars -> Jupiter, held in the travel phase (eyes on Jupiter).
+            viewing = true
+            showInfo = false
+            touring = true
+            optionsBeforeTour = options
+            orbitDisplayBeforeTour = orbitDisplay
+            options.orbits = false
+            options.trails = false
+            options.belt = true
+            options.comets = true
+            tour.startHeldFly(from: .stop(.body(.mars)), to: .stop(.body(.jupiter)), progress: 0.93)
+            return
+        case "beltclose":
+            // Real-scale belt seen from inside: 1.5 million km sunward of the largest belt
+            // asteroid, looking at it (full phase) with the outer belt behind.
+            viewing = true
+            showInfo = false
+            mode = .heliocentric
+            viewer.mode = .heliocentric
+            options.orbits = false
+            options.belt = true
+            setRate(1)
+            let belt = AsteroidBelt()
+            let st = Ephemeris.state(jd: viewer.clock.jd)
+            let big = belt.asteroids.indices.max { belt.asteroids[$0].diameterKm < belt.asteroids[$1].diameterKm } ?? 0
+            let p = AsteroidBelt.position(belt.asteroids[big], jd: viewer.clock.jd, epoch: belt.epoch) + st[.sun]
+            let toSun = normalize(st[.sun] - p)
+            let cam = p + toSun * 1.5e6 + V3(0, 0, 2.0e5)
+            viewer.focus = .sun; focus = .sun
+            viewer.customPose = CameraPose(position: cam, lookAt: p, up: V3(0, 0, 1))
             return
         case "tourfly":
             viewing = true

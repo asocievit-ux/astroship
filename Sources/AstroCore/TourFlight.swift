@@ -1,8 +1,8 @@
 import Foundation
 import simd
 
-/// The one camera flight used everywhere a body is flown to: the body picker, an orbit tap,
-/// and every tour leg. Same code, same timing.
+/// The camera flight for the body picker and an orbit tap. (Tour legs use the slower,
+/// motion-sickness-safe `ComfortFlight` since build 39.)
 ///
 /// The path is a straight line from the departure pose to the destination's predicted
 /// arrival pose (the shortest way; no arcs, pull-backs or jumps). Speed eases in over 1 s,

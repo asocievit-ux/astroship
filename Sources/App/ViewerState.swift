@@ -53,6 +53,7 @@ final class ViewerState: @unchecked Sendable {
     private var _focus: BodyID = .earth
     private var _sleepFraming = false
     private var _customPose: CameraPose?
+    private var _tourPlayer: ((CFTimeInterval, EphemerisState) -> CameraPose)?
     private var _scenicShot: ScenicShot?
     private var _scenicDrift = 0.0
     private var _scenicCenterOnBody = false
@@ -86,7 +87,18 @@ final class ViewerState: @unchecked Sendable {
     /// Sleep mode: renderer places the camera near Saturn looking inward, every frame.
     var sleepFraming: Bool { get { locked { _sleepFraming } } set { locked { _sleepFraming = newValue } } }
     /// Tour (and similar): an explicit ecliptic camera pose, updated by the director.
-    var customPose: CameraPose? { get { locked { _customPose } } set { locked { _customPose = newValue } } }
+    var customPose: CameraPose? {
+        get { locked { _customPose } }
+        // Clearing the locked pose also stops a tour pose player (tour ended or handed off).
+        set { locked { _customPose = newValue; if newValue == nil { _tourPlayer = nil } } }
+    }
+    /// Tour: pose as a function of render time, evaluated by the renderer every frame so the
+    /// motion is even (not stepped by the 30 Hz director timer). `customPose` keeps the
+    /// director's latest sample for hand-offs.
+    var tourPlayer: ((CFTimeInterval, EphemerisState) -> CameraPose)? {
+        get { locked { _tourPlayer } }
+        set { locked { _tourPlayer = newValue } }
+    }
     /// Launch composition: the renderer recomputes the pose each frame from the ephemeris.
     var scenicShot: ScenicShot? { get { locked { _scenicShot } } set { locked { _scenicShot = newValue } } }
     /// 0...1 progress through a scenic shot's slow drift (used with scenicShot).
@@ -139,6 +151,7 @@ final class ViewerState: @unchecked Sendable {
             _approachFly = ApproachFly(plan: plan, toId: id, start: now, hold: hold)
             _focus = id
             _customPose = nil
+            _tourPlayer = nil
             _scenicShot = nil
             _scenicDrift = 0
             _scenicCenterOnBody = false
@@ -169,6 +182,7 @@ final class ViewerState: @unchecked Sendable {
             seedOrbitLocked(from: pose, focus: id, state: st)
             _approachFly = nil
             _customPose = nil
+            _tourPlayer = nil
             _scenicShot = nil
             _pendingArrival = id
         }
@@ -212,6 +226,7 @@ final class ViewerState: @unchecked Sendable {
             let body = st[id]
             return CameraPose(position: body + _followDir * _followDistance, lookAt: body, up: _followUp)
         }
+        if let player = _tourPlayer { return player(now, st) }
         if let p = _customPose { return p }
         if _sleepFraming {
             let p = SleepFraming.pose(sun: st[.sun], saturn: st[.saturn])
