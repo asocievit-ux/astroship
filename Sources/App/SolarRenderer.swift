@@ -46,6 +46,7 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         var color = SIMD3<Float>(1, 1, 1)
     }
     private var orbits: [BodyID: OrbitLine] = [:]
+    private var headColor: [BodyID: SIMD3<Float>] = [:]
     private var appearAt: [BodyID: CFTimeInterval] = [:]
     private static let appearFadeSeconds: CFTimeInterval = 1.5
     private let sunTrailNode = SCNNode()
