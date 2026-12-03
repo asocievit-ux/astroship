@@ -8,38 +8,44 @@ import simd
 ///    `maxTurnRate` (quintic ease, no jerk; roll only blends toward the next stop's up vector
 ///    during this slow turn).
 /// 2. **Travel** along the straight line to the predicted arrival pose (shortest path, no
-///    teleport), eyes fixed on the destination, up vector held (no roll). Progress is planned
-///    in log-distance, so the destination grows on screen at a steady, capped rate instead of
-///    rushing up at the end, and the speed is lowered wherever the gaze would otherwise turn
-///    faster than `maxTravelTurnRate` (e.g. swinging round to a planet's sunlit side). Speed
-///    starts and ends at rest with a capped acceleration.
+///    teleport), eyes fixed on the destination, up vector held (no roll). The speed is a smooth
+///    function of position: the distance to the body being left grows with a jerk-limited
+///    ramp (nothing near the camera sweeps past fast), the middle is fast, and the arrival
+///    keeps the gentle build-40 profile. It is lowered wherever the gaze would otherwise turn
+///    faster than `maxTravelTurnRate`. Start and goal are at rest.
 /// The field of view never changes. Used by the tour, the body picker and orbit taps.
 public enum ComfortFlight {
     /// Peak turn rate in place (rad/s).
     public static let maxTurnRate = rad(40)
     /// Peak gaze turn rate while moving (rad/s).
-    public static let maxTravelTurnRate = rad(14)
-    /// Slow-fast-slow: near each end the speed follows the gentle build-39 profile (zoom rate
-    /// ≤ `endZoomRate` e-folds/s, accelerating at `endZoomAccel` e-folds/s²); further from the
-    /// ends it keeps accelerating faster (`midZoomAccel`) up to `maxZoomRate` for the fast middle.
+    public static let maxTravelTurnRate = rad(12)
+    /// Arrival (as in build 40, which the owner likes): zoom rate ≤ `endZoomRate` e-folds/s
+    /// of the destination distance, decelerating at `endZoomAccel` e-folds/s², then faster
+    /// (`midZoomAccel`) away from the goal up to `maxZoomRate` for the fast middle.
     public static let endZoomRate = 0.65
     public static let endZoomAccel = 0.3
     public static let midZoomAccel = 1.6
-    /// Peak apparent growth of the destination in the middle (e-folds of distance per second;
-    /// 2.8 ≈ ×16/s).
+    /// Peak apparent growth/shrink of the nearest end body in the middle (e-folds of distance per
+    /// second; 2.8 ≈ ×16/s).
     public static let maxZoomRate = 2.8
+    /// Departure: the distance to the body being left grows with a jerk-limited ramp,
+    /// rate = `departGain · φ^(2/3)` e-folds/s (φ = e-folds of distance already gained), so
+    /// nothing near the camera sweeps past quickly and the speed-up has no acceleration jump.
+    public static let departGain = 1.0
     /// Turns smaller than this are skipped (the travel just starts).
     public static let minTurnAngle = rad(0.5)
     /// Peak/mean speed of the quintic ease 6x⁵−15x⁴+10x³.
     static let quinticPeak = 1.875
-    static let grid = 480
+    /// Geometric node spacing of the travel timetable (e-fold step of the distance to an end).
+    static let nodeStep = 0.03
 
     public struct Plan: Equatable, Sendable {
         public var from: CameraPose
         public var to: CameraPose
         public var turnSeconds: Double
-        /// Travel timetable: time (s from travel start) at evenly spaced log-distance steps,
-        /// and the planned speed (e-folds/s) at each step.
+        /// Travel timetable at nodes spaced geometrically from both ends: distance travelled
+        /// along the line (km), time since the travel began (s) and speed (km/s).
+        public var travelX: [Double]
         public var travelTimes: [Double]
         public var travelSpeeds: [Double]
         public var arrivalJd: Double
@@ -74,75 +80,106 @@ public enum ComfortFlight {
         return max(1.2, quinticPeak * m / maxTurnRate)
     }
 
-    /// Log-distance travel geometry: ρ = |p − P1| + r with r = |P1 − G|, from ρ0 down to r.
-    struct Travel {
-        let p0: V3, p1: V3, g: V3, r: Double, rho0: Double
-        init(from: CameraPose, to: CameraPose) {
-            p0 = from.position; p1 = to.position; g = to.lookAt
-            r = max(length(p1 - g), 1)
-            rho0 = length(p0 - p1) + r
-        }
-        var span: Double { log(rho0 / r) }
-        /// Position at log-progress `s` (0 = departure, 1 = arrival).
-        func position(_ s: Double) -> V3 {
-            let c = min(max(s, 0), 1)
-            if rho0 - r < 1e-9 { return p1 }
-            let rho = exp(log(rho0) * (1 - c) + log(r) * c)
-            return p1 + (p0 - p1) * ((rho - r) / (rho0 - r))
-        }
-        func gaze(_ s: Double) -> V3 {
-            let d = g - position(s)
-            return length(d) > 1e-9 ? normalize(d) : normalize(g - p1 + V3(1e-9, 0, 0))
-        }
-    }
-
-    /// Speed limit (e-folds/s) at log-distance `d` from the start or the goal: the gentle
-    /// end profile first, then faster acceleration toward the fast middle.
+    /// Gentle arrival / fast-middle speed limit (e-folds/s) at log-distance `d` from the goal.
+    /// Same start as build 40 (decelerating at `endZoomAccel` up to `endZoomRate`), then the
+    /// acceleration rises smoothly (no step) toward `midZoomAccel`, capped at `maxZoomRate`.
     static func endSpeed(_ d: Double) -> Double {
         let d0 = endZoomRate * endZoomRate / (2 * endZoomAccel)
-        if d <= d0 { return (2 * endZoomAccel * max(d, 0)).squareRoot() }
-        return (endZoomRate * endZoomRate + 2 * midZoomAccel * (d - d0)).squareRoot()
+        let v2: Double
+        if d <= d0 {
+            v2 = 2 * endZoomAccel * max(d, 0)
+        } else {
+            let width = 1.0
+            let z = (d - d0) / width
+            let sint = z <= 1 ? z * z * z - 0.5 * z * z * z * z : z - 0.5
+            v2 = endZoomRate * endZoomRate + 2 * (endZoomAccel * (d - d0) + (midZoomAccel - endZoomAccel) * width * sint)
+        }
+        return smoothMin(v2.squareRoot(), maxZoomRate)
     }
 
-    /// Time table for the travel: velocity planning on a log-distance grid with the zoom-rate,
-    /// gaze-rate and acceleration caps (forward/backward passes), starting and ending at rest.
-    static func travelTable(from: CameraPose, to: CameraPose) -> (t: [Double], v: [Double]) {
-        let tr = Travel(from: from, to: to)
-        let L = tr.span
-        let n = grid
-        if L < 1e-6 { let z = [Double](repeating: 0, count: n + 1); return (z, z) }
-        let dl = L / Double(n)
-        // Speed caps per node, in e-folds per second.
-        var v = [Double](repeating: maxZoomRate, count: n + 1)
-        var gPrev = tr.gaze(0)
-        var turn = [Double](repeating: 0, count: n + 1)
-        for k in 1...n {
-            let gk = tr.gaze(Double(k) / Double(n))
-            turn[k] = angle(gPrev, gk) / dl   // rad per e-fold
+    /// Departure speed limit (e-folds/s) at log-distance `d` from the start: jerk-limited
+    /// start (∝ d^(2/3)), smoothly capped at `maxZoomRate`.
+    static func departSpeed(_ d: Double) -> Double {
+        smoothMin(departGain * pow(max(d, 0), 2.0 / 3.0), maxZoomRate)
+    }
+
+    /// Smooth minimum (p-norm); exact 0 if any input is 0, ignores infinities.
+    static func smoothMin(_ v: Double...) -> Double {
+        var sum = 0.0
+        for x in v where x.isFinite {
+            if x <= 0 { return 0 }
+            sum += pow(x, -6)
+        }
+        return sum > 0 ? pow(sum, -1.0 / 6) : .infinity
+    }
+
+    /// Travel timetable along the straight line from the departure to the arrival position.
+    /// Speed law w(x) (km/s at distance x along the line): the smooth minimum of
+    /// - the departure limit on the distance to the body being left,
+    /// - the arrival limit on the distance to the destination,
+    /// - a cap on how fast the gaze toward the destination turns.
+    /// Start and goal are at rest. Nodes are spaced geometrically from both ends so the slow
+    /// parts are finely resolved.
+    static func travelTable(from: CameraPose, to: CameraPose) -> (x: [Double], t: [Double], w: [Double]) {
+        let p0 = from.position, p1 = to.position, G = to.lookAt
+        let D = length(p1 - p0)
+        if D < 1 { return ([0], [0], [0]) }
+        let u = (p1 - p0) / D
+        let r0 = max(length(from.position - from.lookAt), 1)
+        let r1 = max(length(p1 - G), 1)
+        // Nodes.
+        var xs: [Double] = [0, D]
+        var e = 0.0
+        while true {
+            e += nodeStep
+            let a = r0 * (exp(e) - 1), b = D - r1 * (exp(e) - 1)
+            if a < D * 0.5 { xs.append(a) }
+            if b > D * 0.5 { xs.append(b) }
+            if a >= D * 0.5 && b <= D * 0.5 { break }
+            if e > 40 { break }
+        }
+        xs.append(D * 0.5)
+        xs.sort()
+        var nodes: [Double] = []
+        for x in xs where nodes.isEmpty || x - nodes.last! > 1e-12 * D { nodes.append(x) }
+        let n = nodes.count
+        func gaze(_ x: Double) -> V3 {
+            let d = G - (p0 + u * x)
+            return length(d) > 1e-9 ? normalize(d) : normalize(G - p1 + V3(1e-9, 0, 0))
+        }
+        func limit(_ x: Double, cap: Double) -> Double {
+            let ds = x + r0, dg = D - x + r1
+            let ws = departSpeed(log(ds / r0)) * ds
+            let wg = endSpeed(log(dg / r1)) * dg
+            return smoothMin(ws, wg, cap)
+        }
+        // Gaze cap per segment.
+        var segCap = [Double](repeating: .infinity, count: n - 1)
+        var gPrev = gaze(nodes[0])
+        for k in 0..<(n - 1) {
+            let gk = gaze(nodes[k + 1])
+            let ang = angle(gPrev, gk)
+            if ang > 1e-12 { segCap[k] = maxTravelTurnRate * (nodes[k + 1] - nodes[k]) / ang }
             gPrev = gk
         }
-        for k in 0...n {
-            let a = max(turn[k], turn[min(k + 1, n)], turn[max(k - 1, 0)])
-            if a > 1e-12 { v[k] = min(v[k], maxTravelTurnRate / a) }
-            v[k] = min(v[k], endSpeed(Double(k) * dl), endSpeed(Double(n - k) * dl))
+        var t = [Double](repeating: 0, count: n)
+        var w = [Double](repeating: 0, count: n)
+        for k in 0..<(n - 1) {
+            let dx = nodes[k + 1] - nodes[k]
+            let wm = limit(0.5 * (nodes[k] + nodes[k + 1]), cap: segCap[k])
+            t[k + 1] = t[k] + dx / max(wm, 1e-9)
         }
-        v[0] = 0; v[n] = 0
-        let A = midZoomAccel
-        for k in 1...n { v[k] = min(v[k], (v[k - 1] * v[k - 1] + 2 * A * dl).squareRoot()) }
-        for k in stride(from: n - 1, through: 0, by: -1) { v[k] = min(v[k], (v[k + 1] * v[k + 1] + 2 * A * dl).squareRoot()) }
-        var t = [Double](repeating: 0, count: n + 1)
-        for k in 1...n {
-            // Exact time across a segment with constant acceleration between the node speeds.
-            let vs = v[k - 1] + v[k]
-            t[k] = t[k - 1] + (vs > 1e-12 ? 2 * dl / vs : 0)
+        for k in 0..<n {
+            let cap = min(k > 0 ? segCap[k - 1] : .infinity, k < n - 1 ? segCap[k] : .infinity)
+            w[k] = (k == 0 || k == n - 1) ? 0 : limit(nodes[k], cap: cap)
         }
-        return (t, v)
+        return (nodes, t, w)
     }
 
     public static func makePlan(from: CameraPose, to: CameraPose, arrivalJd: Double) -> Plan {
         let tab = travelTable(from: from, to: to)
         return Plan(from: from, to: to, turnSeconds: turnSeconds(from: from, to: to),
-                    travelTimes: tab.t, travelSpeeds: tab.v, arrivalJd: arrivalJd)
+                    travelX: tab.x, travelTimes: tab.t, travelSpeeds: tab.w, arrivalJd: arrivalJd)
     }
 
     /// Plan a flight leaving now (`jd`) with simulated time at `daysPerSecond`; the
@@ -177,27 +214,29 @@ public enum ComfortFlight {
             return CameraPose(position: from.position, lookAt: from.position + dir * l,
                               up: slerpDir(unit(from.up), unit(to.up), w, hint: dir))
         }
-        let s = travelProgress(plan.travelTimes, plan.travelSpeeds, time - tt)
-        let pos = Travel(from: from, to: to).position(s)
+        let D = length(to.position - from.position)
+        let x = travelDistance(plan, time - tt)
+        let pos = D > 1 ? from.position + (to.position - from.position) * (x / D) : to.position
         return CameraPose(position: pos, lookAt: to.lookAt, up: to.up)
     }
 
-    /// Log-progress 0…1 at `time` seconds into the travel (constant acceleration per segment).
-    static func travelProgress(_ t: [Double], _ v: [Double], _ time: Double) -> Double {
-        let n = t.count - 1
-        guard n > 0, v.count == t.count, let T = t.last, T > 0 else { return 1 }
+    /// Distance travelled (km) `time` seconds into the travel: cubic Hermite between nodes using
+    /// the planned node speeds, so position and speed are continuous.
+    static func travelDistance(_ plan: Plan, _ time: Double) -> Double {
+        let x = plan.travelX, t = plan.travelTimes, w = plan.travelSpeeds
+        let n = t.count
+        guard n > 1, let T = t.last, let D = x.last else { return x.last ?? 0 }
         if time <= 0 { return 0 }
-        if time >= T { return 1 }
-        var lo = 0, hi = n
+        if time >= T { return D }
+        var lo = 0, hi = n - 1
         while hi - lo > 1 { let m = (lo + hi) / 2; if t[m] <= time { lo = m } else { hi = m } }
-        let dl = 1.0 / Double(n)
-        let seg = t[hi] - t[lo]
-        guard seg > 1e-12 else { return Double(hi) * dl }
-        let tau = time - t[lo]
-        let v0 = v[lo], v1 = v[hi]   // e-folds/s; the ratio below is unit-free
-        let acc = (v1 - v0) / seg
-        let d = (v0 * tau + 0.5 * acc * tau * tau) / (v0 * seg + 0.5 * acc * seg * seg)
-        return min(1, (Double(lo) + min(1, max(0, d))) * dl)
+        let h = t[hi] - t[lo]
+        guard h > 1e-12 else { return x[hi] }
+        let s = (time - t[lo]) / h
+        let s2 = s * s, s3 = s2 * s
+        let v = (2 * s3 - 3 * s2 + 1) * x[lo] + (s3 - 2 * s2 + s) * (w[lo] * h)
+            + (-2 * s3 + 3 * s2) * x[hi] + (s3 - s2) * (w[hi] * h)
+        return min(D, max(x[lo], v))
     }
 
     // MARK: Dwell

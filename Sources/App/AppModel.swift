@@ -735,7 +735,7 @@ final class AppModel: ObservableObject {
             setRate(1)
             return
         case "beltfar":
-            // Far heliocentric overview (~53 AU): the belt stays a visible dotted ring.
+            // Far heliocentric overview (~53 AU); the 1.0.0 belt is hidden beyond 40 AU.
             viewing = true
             showInfo = false
             setOrbitDisplay(.solar)
@@ -909,7 +909,7 @@ final class AppModel: ObservableObject {
             tour.startHeldFly(from: .stop(.body(.mars)), to: .stop(.body(.jupiter)), progress: 0.93)
             return
         case "beltover":
-            // Overview from above the Sun (~10 AU out): a clear dotted ring around the Sun.
+            // Overview from above the Sun (~10 AU out): the 1.0.0 belt look.
             viewing = true
             showInfo = false
             setOrbitDisplay(.solar)
@@ -923,24 +923,19 @@ final class AppModel: ObservableObject {
             viewer.pitch = 1.2
             setRate(1)
             return
-        case "beltclose":
-            // Real-scale belt seen from inside: 1.5 million km sunward of the largest belt
-            // asteroid, looking at it (full phase) with the outer belt behind.
+        case "tourdepart":
+            // Just after leaving Jupiter for Saturn (build 41 near-plane fix): Jupiter is still
+            // close behind the camera's gaze and must stay solid.
             viewing = true
             showInfo = false
-            mode = .heliocentric
-            viewer.mode = .heliocentric
+            touring = true
+            optionsBeforeTour = options
+            orbitDisplayBeforeTour = orbitDisplay
             options.orbits = false
+            options.trails = false
             options.belt = true
-            setRate(1)
-            let belt = AsteroidBelt()
-            let st = Ephemeris.state(jd: viewer.clock.jd)
-            let big = belt.asteroids.indices.max { belt.asteroids[$0].diameterKm < belt.asteroids[$1].diameterKm } ?? 0
-            let p = AsteroidBelt.position(belt.asteroids[big], jd: viewer.clock.jd, epoch: belt.epoch) + st[.sun]
-            let toSun = normalize(st[.sun] - p)
-            let cam = p + toSun * 1.5e6 + V3(0, 0, 2.0e5)
-            viewer.focus = .sun; focus = .sun
-            viewer.customPose = CameraPose(position: cam, lookAt: p, up: V3(0, 0, 1))
+            options.comets = true
+            tour.startHeldFly(from: .stop(.body(.jupiter)), to: .stop(.body(.saturn)), progress: 0.2)
             return
         case "tourfly":
             viewing = true

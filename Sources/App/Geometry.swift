@@ -89,6 +89,23 @@ enum Geo {
 
     static func lineMaterial() -> SCNMaterial { sharedLineMaterial }
 
+    /// Points (asteroid belt) with one colour.
+    static func points(_ pts: [SIMD3<Float>], size: CGFloat, color: UIColor) -> SCNGeometry {
+        let verts = pts.map { SCNVector3($0.x, $0.y, $0.z) }
+        let el = SCNGeometryElement(indices: (0..<UInt32(pts.count)).map { $0 }, primitiveType: .point)
+        el.pointSize = size
+        el.minimumPointScreenSpaceRadius = 0.8
+        el.maximumPointScreenSpaceRadius = size
+        let g = SCNGeometry(sources: [SCNGeometrySource(vertices: verts)], elements: [el])
+        let m = SCNMaterial()
+        m.lightingModel = .constant
+        m.diffuse.contents = color
+        m.blendMode = .add
+        m.writesToDepthBuffer = false
+        g.firstMaterial = m
+        return g
+    }
+
     /// Bright-star catalogue as small quads on the unit sphere, each facing the centre (the camera is
     /// always at the centre of the sky node). Ecliptic J2000 axes.
     static func starField() -> SCNGeometry? {

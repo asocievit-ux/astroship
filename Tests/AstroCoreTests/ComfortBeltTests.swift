@@ -2,7 +2,7 @@ import XCTest
 import simd
 @testable import AstroCore
 
-/// Build 39: real-scale asteroid belt (invisible from afar) and the anti-motion-sickness tour flight.
+/// Anti-motion-sickness tour flight (build 39+), near plane and the turn/travel/dwell timing.
 final class ComfortBeltTests: XCTestCase {
     let jd = 2461377.0   // 2026-12-02
 
@@ -92,74 +92,117 @@ final class ComfortBeltTests: XCTestCase {
 
     // MARK: Belt
 
-    func testBeltIsRealScale() {
-        let belt = AsteroidBelt()
-        XCTAssertEqual(belt.asteroids.count, AsteroidBelt.defaultCount)
-        let ds = belt.asteroids.map(\.diameterKm)
-        XCTAssertGreaterThanOrEqual(ds.min()!, 8)
-        XCTAssertLessThanOrEqual(ds.max()!, 300)
-        XCTAssertLessThan(ds.sorted()[ds.count / 2], 15)   // most asteroids are small
-        for s in belt.asteroids { XCTAssert((2.1...3.3).contains(s.a)) }
-        let rmsI = (belt.asteroids.map { $0.i * $0.i }.reduce(0, +) / Double(ds.count)).squareRoot()
-        XCTAssert((rad(7)...rad(14)).contains(rmsI), "rms inclination \(rmsI * 180 / .pi)°")
-        // Deterministic layout.
-        XCTAssertEqual(AsteroidBelt().asteroids[123].a, belt.asteroids[123].a)
-    }
-
-    /// Dense dotted ring: many asteroids in the 2.1–3.3 au band, no empty Kirkwood gap
-    /// violations, thin in z, and the positions move with time.
-    func testBeltIsADenseRingWithKirkwoodGaps() {
-        let belt = AsteroidBelt()
-        let pos = belt.positions(jd: jd)
-        let r = pos.map { length($0) / Frames.au }
-        XCTAssertGreaterThan(r.filter { $0 > 1.8 && $0 < 3.7 }.count, pos.count * 95 / 100)
-        // Thickness: most asteroids within ±0.8 au of the ecliptic.
-        XCTAssertGreaterThan(pos.filter { abs($0.z) / Frames.au < 0.8 }.count, pos.count * 90 / 100)
-        // Kirkwood gaps: semi-major axes avoid 2.50 / 2.82 au.
-        XCTAssertEqual(belt.asteroids.filter { abs($0.a - 2.502) < 0.025 || abs($0.a - 2.825) < 0.02 }.count, 0)
-        // Angularly spread all round the Sun (every 30° sector populated).
-        var sectors = Set<Int>()
-        for p in pos { sectors.insert(Int((atan2(p.y, p.x) + .pi) / (.pi / 6)) % 12) }
-        XCTAssertEqual(sectors.count, 12)
-        let later = belt.positions(jd: jd + 200)
-        XCTAssertGreaterThan(length(later[5] - pos[5]), 1e7)
-    }
-
-    /// Slow-fast-slow: gentle at both ends (no faster than the build-39 ramp), fast in the
-    /// middle, and a long hop takes far less time than before (build 39: ~25 s).
+    /// Slow-fast-slow with a jerk-limited departure: the body being left recedes with the
+    /// ramp rate ≤ departGain·φ^(2/3), the arrival keeps the gentle profile, the middle is fast,
+    /// and a long hop is far quicker than build 39 (~25 s).
     func testSlowFastSlowProfile() {
         let st = Ephemeris.state(jd: jd)
         let from = ScenicFraming.tourStopPose(id: .earth, state: st, distanceKm: ScenicFraming.tourStopDistance(.earth))
         let to = ScenicFraming.tourStopPose(id: .neptune, state: st, distanceKm: ScenicFraming.tourStopDistance(.neptune))
         let plan = ComfortFlight.makePlan(from: from, to: to, arrivalJd: jd)
-        let t = plan.travelTimes, v = plan.travelSpeeds
-        XCTAssertLessThan(plan.travelSeconds, 14, "travel \(plan.travelSeconds)s")
-        XCTAssertGreaterThan(v.max()!, 2.0)
-        XCTAssertLessThanOrEqual(v.max()!, ComfortFlight.maxZoomRate + 1e-9)
-        let T = plan.travelSeconds
-        for k in 0..<t.count {
-            // Departure: speed never above the gentle ramp (0.3 e-fold/s per second) for the first 2 s.
-            if t[k] <= 2.0 { XCTAssertLessThanOrEqual(v[k], ComfortFlight.endZoomAccel * t[k] * 1.1 + 1e-6) }
-            // Arrival: mirror.
-            if T - t[k] <= 2.0 { XCTAssertLessThanOrEqual(v[k], ComfortFlight.endZoomAccel * (T - t[k]) * 1.1 + 1e-6) }
+        XCTAssertLessThan(plan.travelSeconds, 20, "travel \(plan.travelSeconds)s")
+        XCTAssertEqual(plan.travelSpeeds.first, 0); XCTAssertEqual(plan.travelSpeeds.last, 0)
+        for k in 1..<plan.travelTimes.count {
+            XCTAssertGreaterThan(plan.travelTimes[k], plan.travelTimes[k - 1])
+            XCTAssertGreaterThan(plan.travelX[k], plan.travelX[k - 1])
         }
-        // Fast middle: much faster than the ends.
-        XCTAssertGreaterThan(v[t.count / 2], 4 * v[t.firstIndex { $0 > 1.0 }!])
-        // Monotone time, ends at rest.
-        XCTAssertEqual(v.first!, 0); XCTAssertEqual(v.last!, 0)
-        for k in 1..<t.count { XCTAssertGreaterThanOrEqual(t[k], t[k - 1]) }
-        // Pose is continuous and the path stays on the straight line.
-        var prev = plan.pose(at: 0)
+        let r0 = length(from.position - from.lookAt), r1 = length(to.position - to.lookAt)
+        let fps = 120.0, tt = plan.turnSeconds, T = plan.travelSeconds
+        func logs(_ t: Double) -> (Double, Double) {
+            let p = plan.pose(at: tt + t).position
+            return (log((length(p - from.position) + r0) / r0), log((length(p - to.position) + r1) / r1))
+        }
+        var prev = logs(0)
+        var rates: [Double] = [], phiS: [Double] = [], phiG: [Double] = []
+        let n = Int(T * fps)
+        for k in 1...n {
+            let cur = logs(Double(k) / fps)
+            rates.append((cur.0 - prev.0) * fps)          // growth of the distance to the body left
+            phiS.append(prev.0); phiG.append(cur.1)
+            prev = cur
+        }
+        let departRate = rates
+        let arrivalRate = zip(0..<n, phiG).map { k, _ in
+            let a = logs(Double(k) / fps).1, b = logs(Double(k + 1) / fps).1
+            return (a - b) * fps                           // shrink of the distance to the goal
+        }
+        XCTAssertLessThanOrEqual(departRate.max()!, ComfortFlight.maxZoomRate * 1.02)
+        XCTAssertGreaterThan(arrivalRate.max()!, 2.0)       // fast middle
+        for k in 0..<n {
+            XCTAssertLessThanOrEqual(departRate[k], ComfortFlight.departGain * pow(phiS[k] + 1e-3, 2.0 / 3.0) * 1.1 + 0.05,
+                                     "depart rate \(departRate[k]) at φ \(phiS[k])")
+            XCTAssertLessThanOrEqual(arrivalRate[k], ComfortFlight.endSpeed(phiG[k]) * 1.1 + 0.05,
+                                     "arrival rate \(arrivalRate[k]) at φ \(phiG[k])")
+        }
+        // The first and last two seconds are gentle.
+        for k in 0..<Int(2 * fps) { XCTAssertLessThan(departRate[k], 1.0) }
+        // Jerk-limited: the log-rate's second derivative stays bounded (the last 0.3 s excluded).
+        // First half: the log-rate of leaving; second half: the log-rate of arriving.
+        var comb = [Double](), acc = [Double](), jerks = [Double]()
+        for k in 0..<n { comb.append(phiS[k] + log(r0) < phiG[k] + log(r1) ? departRate[k] : arrivalRate[k]) }
+        // Accelerations and jerk over 0.2 s windows (frame-to-frame noise is invisible).
+        let w = 24
+        for k in w..<n { acc.append((comb[k] - comb[k - w]) / (Double(w) / fps)) }
+        for k in w..<acc.count where abs(phiS[k + w] + log(r0) - phiG[k + w] - log(r1)) > 0.3 { jerks.append(abs(acc[k] - acc[k - w]) / (Double(w) / fps)) }
+        let jerk = jerks
+        
+        XCTAssertLessThan(jerk.max() ?? 0, 20.0, "jerk \(jerk.max() ?? 0)")
+        // Straight line and continuous orientation.
+        var pp = plan.pose(at: 0)
         for k in 1...Int(plan.duration * 60) {
             let p = plan.pose(at: Double(k) / 60)
-            if Double(k) / 60 > plan.turnSeconds {
+            if Double(k) / 60 > tt {
                 let d = to.position - from.position
-                let off = length(cross(p.position - from.position, normalize(d)))
-                XCTAssertLessThan(off, 1e-3 * length(d) + 1)
+                XCTAssertLessThan(length(cross(p.position - from.position, normalize(d))), 1e-3 * length(d) + 1)
             }
-            XCTAssertLessThan(ComfortFlight.angle(viewDir(prev), viewDir(p)) * 60, ComfortFlight.maxTurnRate * 1.05)
-            prev = p
+            XCTAssertLessThan(ComfortFlight.angle(viewDir(pp), viewDir(p)) * 60, ComfortFlight.maxTurnRate * 1.05)
+            pp = p
         }
+    }
+
+    /// Short hops (a moon beside its planet) also leave and arrive gently and finish.
+    func testShortHop() {
+        let st = Ephemeris.state(jd: jd)
+        for (a, b) in [(BodyID.io, BodyID.europa), (.moon, .earth), (.titan, .saturn)] {
+            let from = ScenicFraming.tourStopPose(id: a, state: st, distanceKm: ScenicFraming.tourStopDistance(a))
+            let to = ScenicFraming.tourStopPose(id: b, state: st, distanceKm: ScenicFraming.tourStopDistance(b))
+            let plan = ComfortFlight.makePlan(from: from, to: to, arrivalJd: jd)
+            XCTAssertGreaterThan(plan.travelSeconds, 1)
+            XCTAssertLessThan(plan.travelSeconds, 25)
+            XCTAssertEqual(length(plan.pose(at: plan.duration).position - to.position), 0, accuracy: 1)
+        }
+    }
+
+    /// Root cause of "the planet goes see-through when leaving": the near plane followed the
+    /// look distance, which is the far destination during a flight, so the planet just left was
+    /// inside (and cut open by) the near plane. `DepthRange` bounds it by the nearest surface.
+    func testNearPlaneNeverCutsTheBodyBeingLeft() {
+        let st = Ephemeris.state(jd: jd)
+        let a = BodyID.jupiter, b = BodyID.neptune
+        let from = ScenicFraming.tourStopPose(id: a, state: st, distanceKm: ScenicFraming.tourStopDistance(a))
+        let to = ScenicFraming.tourStopPose(id: b, state: st, distanceKm: ScenicFraming.tourStopDistance(b))
+        let plan = ComfortFlight.makePlan(from: from, to: to, arrivalJd: jd)
+        func legacy(_ z: Double) -> Double { max(1e-5, min(z * 0.04, max(z * 0.0003, 0.05))) }
+        var legacyCut = false
+        let steps = Int(plan.duration * 30)
+        for k in 0...steps {
+            let pose = plan.pose(at: Double(k) / 30)
+            let look = length(pose.lookAt - pose.position) / 1000
+            var nearest = Double.infinity
+            for body in Catalog.all {
+                nearest = min(nearest, length(st[body.id] - pose.position) / 1000 - body.radiusKm * 2.6 / 1000)
+            }
+            let near = DepthRange.near(lookDistance: look, nearestSurface: nearest)
+            for body in Catalog.all {
+                let d = length(st[body.id] - pose.position) / 1000
+                XCTAssertLessThan(near * 1.1, max(d, 1e-9), "\(body.id) clipped at step \(k)")
+                // The body's own sphere is never cut: near < surface distance when outside it.
+                let surf = d - body.radiusKm / 1000
+                if surf > 0.1 { XCTAssertLessThan(near, surf) }
+            }
+            if legacy(look) > length(st[a] - pose.position) / 1000 { legacyCut = true }
+        }
+        XCTAssertTrue(legacyCut, "the old formula should have clipped the departed planet")
     }
 
     /// Why the origin must be the camera: a Float scene position a few million units from the
@@ -170,5 +213,18 @@ final class ComfortBeltTests: XCTestCase {
         XCTAssertGreaterThan(step, 0.25)    // ≥ 250 km jumps next to a ~25 000 km planet
         let near = Float(30)                // camera-relative: planet ~30 units away
         XCTAssertLessThan(near.ulp, 1e-5)
+    }
+}
+
+/// Small deterministic generator for the tests.
+struct SplitMix64 {
+    private var state: UInt64
+    init(seed: UInt64) { state = seed }
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
     }
 }

@@ -51,21 +51,10 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
     private static let appearFadeSeconds: CFTimeInterval = 1.5
     private let sunTrailNode = SCNNode()
     private let beltNode = SCNNode()
-    /// Real-scale main belt (AstroCore); positions are Sun-relative km.
-    private let belt = AsteroidBelt()
-    private var beltPositions: [V3] = []
-    private var beltBuiltJD = -Double.greatestFiniteMagnitude
-    private var beltBuiltWall: CFTimeInterval = 0
-    private static let beltMaterial: SCNMaterial = {
-        let m = SCNMaterial()
-        m.lightingModel = .constant
-        m.diffuse.contents = UIColor.white
-        m.blendMode = .add
-        m.writesToDepthBuffer = false
-        return m
-    }()
-    /// On-screen dot radii (points) for small / medium / large asteroids.
-    private static let beltDotRadii: [CGFloat] = [1.5, 2.0, 2.8]
+    /// Main asteroid belt exactly as in App Store version 1.0.0 (build 21): 2600 random points
+    /// between 2.1 and 3.3 au, additive grey dots of 0.8-2.6 pt, hidden beyond 40 au.
+    private var belt: [(a: Float, n: Float, m0: Float, rot: simd_float3x3)] = []
+    private var beltBuiltJD = -1.0
     private var cometTails: [BodyID: SCNNode] = [:]
     private var sunGlow = SCNNode()
     private var lastMode: FrameMode?
@@ -257,52 +246,33 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
     }
 
     private func buildBelt() {
-        // Particles only: no ring line, no exaggerated sizes (see AsteroidBelt).
+        var rng = SystemRandomNumberGenerator()
+        belt.removeAll()
+        for _ in 0..<2600 {
+            // main belt 2.1 - 3.3 au, avoiding the Kirkwood gaps roughly
+            var a = Float.random(in: 2.1...3.3, using: &rng)
+            if abs(a - 2.5) < 0.03 || abs(a - 2.82) < 0.03 || abs(a - 2.95) < 0.02 { a += 0.06 }
+            let inc = Float.random(in: -1...1, using: &rng) * Float.random(in: 0...1, using: &rng) * 0.3
+            let node = Float.random(in: 0...(2 * .pi), using: &rng)
+            let m0 = Float.random(in: 0...(2 * .pi), using: &rng)
+            let n = Float(Kepler.gaussK) / powf(a, 1.5)          // rad/day
+            let rz = simd_float3x3(simd_quatf(angle: node, axis: SIMD3(0, 0, 1)))
+            let rx = simd_float3x3(simd_quatf(angle: inc, axis: SIMD3(1, 0, 0)))
+            belt.append((a, n, m0, rz * rx))
+        }
         beltNode.simdOrientation = Mat3.identity.sceneQuaternion
-        beltNode.renderingOrder = 5
     }
 
-    /// Dotted belt: every asteroid is a small fixed-size screen dot (minimum visible size, so the
-    /// belt reads as a clear ring from the overview and from mid distances; never faded out by
-    /// distance). Bigger asteroids get slightly bigger dots. Vertices are Sun-relative Floats
-    /// (a dot is never closer than a few pixels to precision limits); the node itself is placed
-    /// relative to the floating origin in Double. Rebuilt only when simulated time has moved.
     private func updateBelt(jd: Double) {
-        let wall = CACurrentMediaTime()
-        guard beltPositions.isEmpty || (abs(jd - beltBuiltJD) > 0.02 && wall - beltBuiltWall > 0.25) else { return }
+        guard abs(jd - beltBuiltJD) > 0.05 || beltNode.geometry == nil else { return }
         beltBuiltJD = jd
-        beltBuiltWall = wall
-        beltPositions = belt.positions(jd: jd)
-        var verts: [SCNVector3] = []
-        var colors: [SIMD4<Float>] = []
-        var bins = [[UInt32]](repeating: [], count: Self.beltDotRadii.count)
-        verts.reserveCapacity(beltPositions.count); colors.reserveCapacity(beltPositions.count)
-        for (k, p) in beltPositions.enumerated() {
-            let a = belt.asteroids[k]
-            let bin = a.diameterKm > 60 ? 2 : a.diameterKm > 20 ? 1 : 0
-            let u = p.sceneUnits
-            let tint: SIMD3<Float> = a.albedo > 0.12 ? SIMD3(0.95, 0.88, 0.78) : SIMD3(0.80, 0.80, 0.84)
-            let b: Float = bin == 2 ? 1.0 : bin == 1 ? 0.92 : 0.8
-            bins[bin].append(UInt32(verts.count))
-            verts.append(SCNVector3(u.x, u.y, u.z))
-            colors.append(SIMD4<Float>(tint * b, 1))
+        let d = Float((jd - AstroTime.j2000).truncatingRemainder(dividingBy: 1_000_000))
+        let au = Float(Frames.au / Self.unitKm)
+        let pts: [SIMD3<Float>] = belt.map { b in
+            let m = b.m0 + b.n * d
+            return b.rot * SIMD3<Float>(cos(m) * b.a * au, sin(m) * b.a * au, 0)
         }
-        let colorData = colors.withUnsafeBufferPointer { Data(buffer: $0) }
-        let colorSource = SCNGeometrySource(data: colorData, semantic: .color, vectorCount: colors.count,
-                                            usesFloatComponents: true, componentsPerVector: 4,
-                                            bytesPerComponent: MemoryLayout<Float>.size, dataOffset: 0,
-                                            dataStride: MemoryLayout<SIMD4<Float>>.stride)
-        var elements: [SCNGeometryElement] = []
-        for (i, idx) in bins.enumerated() where !idx.isEmpty {
-            let el = SCNGeometryElement(indices: idx, primitiveType: .point)
-            el.pointSize = 1e-6
-            el.minimumPointScreenSpaceRadius = Self.beltDotRadii[i]
-            el.maximumPointScreenSpaceRadius = Self.beltDotRadii[i]
-            elements.append(el)
-        }
-        let g = SCNGeometry(sources: [SCNGeometrySource(vertices: verts), colorSource], elements: elements)
-        g.materials = elements.map { _ in Self.beltMaterial }
-        beltNode.geometry = g
+        beltNode.geometry = Geo.points(pts, size: 2.6, color: UIColor(white: 0.72, alpha: 1))
     }
 
     // MARK: Orbits and trails
@@ -395,11 +365,16 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         }
     }
 
-    /// Near plane: never larger than 4% of the look distance (depth precision), but also
-    /// never so large that a long tour hop clips the inner solar system (bodies used to
-    /// pop in as zNear shrank). Floor keeps a 50 km near plane on close-ups.
-    private func depthNear(lookDistance z: Double) -> Double {
-        max(1e-5, min(z * 0.04, max(z * 0.0003, 0.05)))
+    /// Near plane (see `DepthRange`): bounded by the look distance and by the nearest body's
+    /// surface, so the planet just left is never clipped while the look target is far away.
+    private func depthNear(lookDistance z: Double, camPos: SIMD3<Float>) -> Double {
+        var nearest = Double.infinity
+        for body in Catalog.all {
+            let d = Double(simd_length(containers[body.id.rawValue].simdPosition - camPos))
+            // 2.6 radii also covers Saturn's rings.
+            nearest = min(nearest, d - body.radiusKm / Self.unitKm * 2.6)
+        }
+        return DepthRange.near(lookDistance: z, nearestSurface: nearest)
     }
 
     private func trailHead(_ id: BodyID) -> SCNNode {
@@ -581,7 +556,7 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             cameraNode.simdPosition = camPos
             cameraNode.simdLook(at: lookPos, up: up, localFront: SIMD3<Float>(0, 0, -1))
             let z = Double(simd_length(lookPos - camPos))
-            zNear = depthNear(lookDistance: z)
+            zNear = depthNear(lookDistance: z, camPos: camPos)
         } else {
             let yaw = state.yaw, pitch = state.pitch
             let dUnits = dist / Self.unitKm
@@ -591,7 +566,7 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             cameraNode.simdLook(at: .zero, up: SIMD3<Float>(0, 1, 0), localFront: SIMD3<Float>(0, 0, -1))
             let focusBody = Catalog.body(state.focus)
             let surface = max(dUnits - focusBody.radiusKm / Self.unitKm, focusBody.radiusKm / Self.unitKm * 0.05)
-            zNear = depthNear(lookDistance: surface)
+            zNear = depthNear(lookDistance: surface, camPos: camPos)
         }
         cameraNode.camera?.zNear = zNear
         cameraNode.camera?.zFar = zNear * 1e10
@@ -630,11 +605,10 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         updateOrbits(st: st, focusKm: focusKm, cameraKm: camEcl, options: options, show: showOrbits, tap: &tap)
         updateTrails(jd: jd, sunRel: sunRel, options: options, show: options.trails && mode == .galactic, tap: &tap)
         state.tapLines = tap
-        // Belt: real orbital distribution, drawn as a dotted ring at every distance.
-        let showBelt = options.belt
-        beltNode.isHidden = !showBelt
-        if showBelt {
-            beltNode.simdPosition = (st[.sun] - focusKm).sceneUnits
+        // Belt as in version 1.0.0: hidden from far away (> 40 au), where it would read as a ring.
+        beltNode.isHidden = !options.belt || sunDist > 6.0e6
+        if !beltNode.isHidden {
+            beltNode.simdPosition = sunRel
             updateBelt(jd: jd)
         }
 
