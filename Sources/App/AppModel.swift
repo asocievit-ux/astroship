@@ -935,7 +935,21 @@ final class AppModel: ObservableObject {
             options.trails = false
             options.belt = true
             options.comets = true
-            tour.startHeldFly(from: .stop(.body(.jupiter)), to: .stop(.body(.neptune)), progress: 0.11)
+            tour.startHeldFly(from: .stop(.body(.jupiter)), to: .stop(.body(.neptune)), progress: 0.07)
+            return
+        case "tourdepart2":
+            // Just after leaving Jupiter for Saturn (build 41 near-plane fix): Jupiter is still
+            // close behind the camera's gaze and must stay solid.
+            viewing = true
+            showInfo = false
+            touring = true
+            optionsBeforeTour = options
+            orbitDisplayBeforeTour = orbitDisplay
+            options.orbits = false
+            options.trails = false
+            options.belt = true
+            options.comets = true
+            tour.startHeldFly(from: .stop(.body(.jupiter)), to: .stop(.body(.neptune)), progress: 0.04)
             return
         case "tourfly":
             viewing = true
