@@ -192,20 +192,28 @@ public enum ComfortFlight {
         return (nodes, t, w)
     }
 
-    public static func makePlan(from: CameraPose, to: CameraPose, arrivalJd: Double) -> Plan {
+    public static func makePlan(from: CameraPose, to: CameraPose, arrivalJd: Double,
+                                turnScale: Double = 1, travelScale: Double = 1) -> Plan {
         let tab = travelTable(from: from, to: to)
-        return Plan(from: from, to: to, turnSeconds: turnSeconds(from: from, to: to),
-                    travelX: tab.x, travelTimes: tab.t, travelSpeeds: tab.w, arrivalJd: arrivalJd)
+        let ts = max(turnScale, 1e-3), vs = max(travelScale, 1e-3)
+        return Plan(from: from, to: to, turnSeconds: turnSeconds(from: from, to: to) * ts,
+                    travelX: tab.x,
+                    travelTimes: tab.t.map { $0 * vs },
+                    travelSpeeds: tab.w.map { $0 / vs },
+                    arrivalJd: arrivalJd)
     }
 
     /// Plan a flight leaving now (`jd`) with simulated time at `daysPerSecond`; the
     /// destination is taken at the predicted arrival date so the path stays straight.
     public static func plan(from: CameraPose, jd: Double, daysPerSecond: Double,
-                            arrival: (Double) -> CameraPose) -> Plan {
-        var p = makePlan(from: from, to: arrival(jd), arrivalJd: jd)
+                            arrival: (Double) -> CameraPose,
+                            turnScale: Double = 1, travelScale: Double = 1) -> Plan {
+        var p = makePlan(from: from, to: arrival(jd), arrivalJd: jd,
+                         turnScale: turnScale, travelScale: travelScale)
         for _ in 0..<2 {
             let ajd = jd + p.duration * daysPerSecond
-            p = makePlan(from: from, to: arrival(ajd), arrivalJd: ajd)
+            p = makePlan(from: from, to: arrival(ajd), arrivalJd: ajd,
+                         turnScale: turnScale, travelScale: travelScale)
         }
         p.arrivalJd = jd + p.duration * daysPerSecond
         p.to = arrival(p.arrivalJd)

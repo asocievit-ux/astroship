@@ -145,9 +145,10 @@ final class ViewerState: @unchecked Sendable {
             let st = Ephemeris.state(jd: clock.jd)
             let fromPose = currentPoseLocked(state: st, now: now)
             let d1 = Self.arrivalDistance(id, viewSize: _viewSize)
-            let plan = ComfortFlight.plan(from: fromPose, jd: clock.jd, daysPerSecond: clock.rate / 86_400) { jd in
+            let plan = ComfortFlight.plan(from: fromPose, jd: clock.jd, daysPerSecond: clock.rate / 86_400,
+                                          arrival: { jd in
                 ScenicFraming.pickerArrivalPose(id: id, state: Ephemeris.state(jd: jd), distanceKm: d1)
-            }
+            }, turnScale: FlightTiming.turnScale, travelScale: FlightTiming.travelScale)
             _followId = nil
             _approachFly = ApproachFly(plan: plan, toId: id, start: now, hold: hold)
             _focus = id

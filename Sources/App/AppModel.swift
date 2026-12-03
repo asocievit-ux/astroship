@@ -872,9 +872,11 @@ final class AppModel: ObservableObject {
             viewing = false
             return
         case "settings":
+            // Japanese labels so the timing sliders (build 44) are readable in CI shots.
             applyOpeningView()
             viewing = false
             SleepTimer.shared.durationMinutes = 120
+            AppLanguage.shared.code = "ja"
             showSettings = true
             return
         case "tourhelix":

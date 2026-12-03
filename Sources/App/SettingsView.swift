@@ -7,6 +7,9 @@ struct SettingsView: View {
     @EnvironmentObject var store: RemoveAdsStore
     @Environment(\.dismiss) private var dismiss
     @AppStorage(AmbientMusic.enabledKey) private var musicOn = true
+    @AppStorage(FlightTiming.turnKey) private var turnSeconds = FlightTiming.defaultTurn
+    @AppStorage(FlightTiming.travelKey) private var travelSeconds = FlightTiming.defaultTravel
+    @AppStorage(FlightTiming.dwellKey) private var dwellSeconds = FlightTiming.defaultDwell
     @EnvironmentObject var sleepTimer: SleepTimer
     @EnvironmentObject var lang: AppLanguage
 
@@ -52,6 +55,39 @@ struct SettingsView: View {
                         }
                     }
                 }
+
+                Section {
+                    timingStepper(title: L("settings.turnTime"),
+                                  icon: "arrow.uturn.right",
+                                  value: $turnSeconds,
+                                  range: FlightTiming.turnRange,
+                                  step: FlightTiming.turnStep,
+                                  digits: 1)
+                    timingStepper(title: L("settings.travelTime"),
+                                  icon: "airplane",
+                                  value: $travelSeconds,
+                                  range: FlightTiming.travelRange,
+                                  step: FlightTiming.travelStep,
+                                  digits: 1)
+                    timingStepper(title: L("settings.dwellTime"),
+                                  icon: "clock",
+                                  value: $dwellSeconds,
+                                  range: FlightTiming.dwellRange,
+                                  step: FlightTiming.dwellStep,
+                                  digits: 0)
+                    Button(L("settings.resetTiming")) {
+                        turnSeconds = FlightTiming.defaultTurn
+                        travelSeconds = FlightTiming.defaultTravel
+                        dwellSeconds = FlightTiming.defaultDwell
+                    }
+                    .disabled(turnSeconds == FlightTiming.defaultTurn
+                              && travelSeconds == FlightTiming.defaultTravel
+                              && dwellSeconds == FlightTiming.defaultDwell)
+                } header: {
+                    Text(L("settings.timing"))
+                } footer: {
+                    Text(L("settings.timingFootnote"))
+                }
                 Section {
                     Text(L("settings.scaleNote")).font(.footnote).foregroundStyle(.secondary)
                 }
@@ -77,6 +113,22 @@ struct SettingsView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L("common.done")) { dismiss() } } }
         }
         .task { await store.loadProduct() }
+    }
+
+    private func timingStepper(title: String, icon: String, value: Binding<Double>,
+                               range: ClosedRange<Double>, step: Double, digits: Int) -> some View {
+        Stepper(value: value, in: range, step: step) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).foregroundStyle(.secondary).frame(width: 22)
+                Text(title)
+                Spacer()
+                Text(L("settings.seconds", Fmt.number(value.wrappedValue, digits: digits)))
+                    .foregroundStyle(.secondary)
+                    .font(.body.monospacedDigit())
+            }
+        }
+        .accessibilityLabel(title)
+        .accessibilityValue(L("settings.seconds", Fmt.number(value.wrappedValue, digits: digits)))
     }
 }
 

@@ -72,7 +72,7 @@ enum TourLeg: Equatable {
 
 @MainActor
 final class TourDirector {
-    nonisolated static let stopSeconds = 22.0
+    nonisolated static let stopSeconds = FlightTiming.defaultDwell
     private weak var model: AppModel?
     private var timer: Timer?
     private var index = 0
@@ -132,7 +132,8 @@ final class TourDirector {
         stopStart = CACurrentMediaTime()
         let st = Ephemeris.state(jd: model.viewer.clock.jd)
         let a = pose(from, state: st, drift: 0), b = pose(to, state: st, drift: 0)
-        let plan = ComfortFlight.makePlan(from: a, to: b, arrivalJd: model.viewer.clock.jd)
+        let plan = ComfortFlight.makePlan(from: a, to: b, arrivalJd: model.viewer.clock.jd,
+                                          turnScale: FlightTiming.turnScale, travelScale: FlightTiming.travelScale)
         flight = plan
         flyStart = CACurrentMediaTime()
         debugFlyHold = min(max(progress, 0), 0.99)
@@ -157,9 +158,10 @@ final class TourDirector {
             // arrival, so the path is one straight line.
             let aspect = self.aspect
             let plan = ComfortFlight.plan(from: current, jd: model.viewer.clock.jd,
-                                          daysPerSecond: model.viewer.clock.rate / 86_400) { jd in
+                                          daysPerSecond: model.viewer.clock.rate / 86_400,
+                                          arrival: { jd in
                 Self.legPose(leg, state: Ephemeris.state(jd: jd), aspect: aspect)
-            }
+            }, turnScale: FlightTiming.turnScale, travelScale: FlightTiming.travelScale)
             flight = plan
             let start = CACurrentMediaTime()
             flyStart = start
@@ -232,7 +234,7 @@ final class TourDirector {
             apply(settledPose(leg, state: st, t: t), focus: leg.focus)
         }
 
-        if debugFlyHold == nil, flight == nil, stopStart > 0, now - stopStart >= Self.stopSeconds {
+        if debugFlyHold == nil, flight == nil, stopStart > 0, now - stopStart >= FlightTiming.dwellSeconds {
             index += 1
             if index >= course.count {
                 // Loop: a new shuffle of every catalog body, avoiding an immediate repeat.
@@ -286,8 +288,10 @@ final class TourDirector {
         // Monotonic inward dolly (no breathing). One consistent orbit direction — never
         // a left-right sine sway. Moons orbit around the parent–moon line so the parent
         // stays in the background. Both follow the same eased progress.
-        let full = stopSeconds - settledRampSeconds
-        let p = ComfortFlight.dwellProgress(t, total: stopSeconds, ramp: settledRampSeconds)
+        let dwell = FlightTiming.dwellSeconds
+        let ramp = min(settledRampSeconds, dwell / 2)
+        let full = max(dwell - ramp, 1e-6)
+        let p = ComfortFlight.dwellProgress(t, total: dwell, ramp: ramp)
         let dolly = 1 - settledDolly * (p / full)
         let axis: V3
         if case .stop(let s) = leg, s != .belt {

@@ -225,6 +225,29 @@ final class ComfortBeltTests: XCTestCase {
         let near = Float(30)                // camera-relative: planet ~30 units away
         XCTAssertLessThan(near.ulp, 1e-5)
     }
+
+    /// Settings scales (build 44) stretch the build-43 turn and travel, leaving the path unchanged.
+    func testTimingScalesTurnAndTravel() {
+        let st = Ephemeris.state(jd: jd)
+        let from = ScenicFraming.tourStopPose(id: .earth, state: st, distanceKm: ScenicFraming.tourStopDistance(.earth))
+        let to = ScenicFraming.tourStopPose(id: .neptune, state: st, distanceKm: ScenicFraming.tourStopDistance(.neptune))
+        let base = ComfortFlight.makePlan(from: from, to: to, arrivalJd: jd)
+        let double = ComfortFlight.makePlan(from: from, to: to, arrivalJd: jd, turnScale: 2, travelScale: 2)
+        let half = ComfortFlight.makePlan(from: from, to: to, arrivalJd: jd, turnScale: 0.5, travelScale: 0.5)
+        XCTAssertEqual(double.turnSeconds, base.turnSeconds * 2, accuracy: 1e-9)
+        XCTAssertEqual(double.travelSeconds, base.travelSeconds * 2, accuracy: 1e-9)
+        XCTAssertEqual(half.turnSeconds, base.turnSeconds * 0.5, accuracy: 1e-9)
+        XCTAssertEqual(half.travelSeconds, base.travelSeconds * 0.5, accuracy: 1e-9)
+        // Default scale (1, 1) is exact build-43 timing.
+        XCTAssertEqual(base.turnSeconds, ComfortFlight.turnSeconds(from: from, to: to), accuracy: 1e-9)
+        XCTAssertGreaterThan(base.travelSeconds, 5)
+        XCTAssertLessThan(base.travelSeconds, 6.5)
+        // Shape is preserved: mid-progress pose is the same (times scaled).
+        let a = base.pose(progress: 0.6)
+        let b = double.pose(progress: 0.6)
+        XCTAssertLessThan(length(a.position - b.position), 1)
+        XCTAssertLessThan(ComfortFlight.angle(viewDir(a), viewDir(b)), 1e-6)
+    }
 }
 
 /// Small deterministic generator for the tests.
