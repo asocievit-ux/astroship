@@ -935,7 +935,7 @@ final class AppModel: ObservableObject {
             options.trails = false
             options.belt = true
             options.comets = true
-            tour.startHeldFly(from: .stop(.body(.jupiter)), to: .stop(.body(.saturn)), progress: 0.2)
+            tour.startHeldFly(from: .stop(.body(.jupiter)), to: .stop(.body(.neptune)), progress: 0.3)
             return
         case "tourfly":
             viewing = true
