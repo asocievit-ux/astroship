@@ -125,6 +125,7 @@
 "settings.title" = "設定";
 "settings.travelTime" = "移動時間";
 "settings.turnTime" = "向きを変える時間";
+"settings.ufoEvent" = "UFOイベント";
 "settings.version" = "バージョン";
 "sleep.minutes" = "%@分";
 "sleep.mode" = "睡眠";

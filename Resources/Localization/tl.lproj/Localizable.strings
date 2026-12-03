@@ -125,6 +125,7 @@
 "settings.title" = "Settings";
 "settings.travelTime" = "Oras ng lipad";
 "settings.turnTime" = "Oras ng pag-ikot";
+"settings.ufoEvent" = "UFO event";
 "settings.version" = "Bersyon";
 "sleep.minutes" = "%@ min";
 "sleep.mode" = "Tulog";

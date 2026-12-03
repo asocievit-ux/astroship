@@ -57,6 +57,8 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
     private var beltBuiltJD = -1.0
     private var cometTails: [BodyID: SCNNode] = [:]
     private var sunGlow = SCNNode()
+    /// One procedural saucer parented to each of the eight planets (build 44 event).
+    private var ufoNodes: [BodyID: SCNNode] = [:]
     private var lastMode: FrameMode?
     weak var view: SCNView?
     /// Called on the main queue ~4x per second with the latest ephemeris (for the info panel).
@@ -117,6 +119,13 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
         scene.rootNode.addChildNode(sunLight)
 
         for body in Catalog.all { addBody(body) }
+        for id in UFOEvent.planets {
+            let n = UFOCraft.node()
+            n.isHidden = true
+            n.name = "ufo.\(id)"
+            containers[id.rawValue].addChildNode(n)
+            ufoNodes[id] = n
+        }
 
         let glow = SCNPlane(width: 1, height: 1)
         let gm = SCNMaterial()
@@ -276,6 +285,42 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
     }
 
     // MARK: Orbits and trails
+
+
+    /// Hover a small glowing saucer beside each planet for 30 s at every :00 and :30 local time.
+    private func updateUFOs() {
+        let alpha = FlightTiming.ufoEnabled ? UFOEvent.opacity(at: UFOEvent.now()) : 0
+        let t = UFOEvent.now().timeIntervalSinceReferenceDate
+        for id in UFOEvent.planets {
+            guard let node = ufoNodes[id] else { continue }
+            if alpha <= 0 {
+                node.isHidden = true
+                continue
+            }
+            let body = Catalog.body(id)
+            let R = body.radiusKm / Self.unitKm
+            // Saturn's rings reach ~2.4 radii; sit just outside. Other planets: a close hover.
+            let orbitR = R * (id == .saturn ? 3.4 : 2.5)
+            let size = R * 0.12
+            let phase = Double(id.rawValue) * 1.73
+            let period = 28.0 + Double(id.rawValue % 4) * 3
+            let ang = t / period * 2 * .pi + phase
+            let inc = Float(0.30 + 0.04 * Double(id.rawValue % 5))
+            let bob = Float(sin(t * 1.1 + phase) * orbitR * 0.06)
+            let c = Float(cos(ang)), s = Float(sin(ang))
+            node.simdPosition = SIMD3<Float>(c * Float(orbitR),
+                                             s * sin(inc) * Float(orbitR) + bob,
+                                             s * cos(inc) * Float(orbitR))
+            node.simdScale = SIMD3<Float>(repeating: Float(size))
+            node.opacity = CGFloat(alpha)
+            node.isHidden = false
+            // Gentle blink on the rim lamps.
+            let pulse = 0.55 + 0.45 * sin(t * 6 + phase)
+            for child in node.childNodes where child.name == "lamp" {
+                child.opacity = CGFloat(pulse)
+            }
+        }
+    }
 
     private func visible(_ body: Body, _ o: DisplayOptions) -> Bool {
         switch body.kind {
@@ -591,6 +636,8 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
                 containers[i].opacity = on ? 0 : 1
             }
         }
+
+        updateUFOs()
 
         // Sun glow: at least a few percent of the screen so the Sun is findable from far away.
         let sunDist = Double(simd_length(sunRel - camPos))

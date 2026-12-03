@@ -125,6 +125,7 @@
 "settings.title" = "Einstellungen";
 "settings.travelTime" = "Flugzeit";
 "settings.turnTime" = "Drehzeit";
+"settings.ufoEvent" = "UFO-Ereignis";
 "settings.version" = "Version";
 "sleep.minutes" = "%@ Min.";
 "sleep.mode" = "Schlaf";

@@ -10,6 +10,7 @@ struct SettingsView: View {
     @AppStorage(FlightTiming.turnKey) private var turnSeconds = FlightTiming.defaultTurn
     @AppStorage(FlightTiming.travelKey) private var travelSeconds = FlightTiming.defaultTravel
     @AppStorage(FlightTiming.dwellKey) private var dwellSeconds = FlightTiming.defaultDwell
+    @AppStorage(FlightTiming.ufoKey) private var ufoEventOn = true
     @EnvironmentObject var sleepTimer: SleepTimer
     @EnvironmentObject var lang: AppLanguage
 
@@ -75,6 +76,12 @@ struct SettingsView: View {
                                   range: FlightTiming.dwellRange,
                                   step: FlightTiming.dwellStep,
                                   digits: 0)
+                    Toggle(isOn: $ufoEventOn) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(.secondary).frame(width: 22)
+                            Text(L("settings.ufoEvent"))
+                        }
+                    }
                     Button(L("settings.resetTiming")) {
                         turnSeconds = FlightTiming.defaultTurn
                         travelSeconds = FlightTiming.defaultTravel

@@ -125,6 +125,7 @@
 "settings.title" = "Настройки";
 "settings.travelTime" = "Время полёта";
 "settings.turnTime" = "Время поворота";
+"settings.ufoEvent" = "Событие НЛО";
 "settings.version" = "Версия";
 "sleep.minutes" = "%@ мин";
 "sleep.mode" = "Сон";

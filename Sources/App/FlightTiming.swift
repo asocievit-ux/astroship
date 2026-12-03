@@ -7,6 +7,7 @@ enum FlightTiming {
     static let turnKey = "flight.turnSeconds"
     static let travelKey = "flight.travelSeconds"
     static let dwellKey = "tour.dwellSeconds"
+    static let ufoKey = "ufo.eventEnabled"
 
     /// Nominal Earth→Neptune turn (build 43 is 1.46 s); slider default, scale = value / this.
     static let defaultTurn = 1.5
@@ -29,6 +30,12 @@ enum FlightTiming {
     static var turnScale: Double { turnSeconds / defaultTurn }
     /// Multiplier applied to the build-43 travel timetable. 1 at the default setting.
     static var travelScale: Double { travelSeconds / defaultTravel }
+
+    /// UFO half-hourly event; missing key means on (the default).
+    static var ufoEnabled: Bool {
+        if UserDefaults.standard.object(forKey: ufoKey) == nil { return true }
+        return UserDefaults.standard.bool(forKey: ufoKey)
+    }
 
     static var isDefault: Bool {
         turnSeconds == defaultTurn && travelSeconds == defaultTravel && dwellSeconds == defaultDwell

@@ -872,12 +872,31 @@ final class AppModel: ObservableObject {
             viewing = false
             return
         case "settings":
-            // Japanese labels so the timing sliders (build 44) are readable in CI shots.
+            // Japanese labels so the timing controls (build 44) are readable in CI shots.
             applyOpeningView()
             viewing = false
             SleepTimer.shared.durationMinutes = 120
             AppLanguage.shared.code = "ja"
             showSettings = true
+            return
+        case "ufo":
+            // Pin the clock 8 s into a :00 window so the saucer is fully faded in beside Earth.
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = .current
+            var c = cal.dateComponents([.year, .month, .day, .hour], from: Date())
+            c.minute = 0
+            c.second = 8
+            UFOEvent.nowOverride = cal.date(from: c)
+            viewing = true
+            showInfo = false
+            mode = .heliocentric
+            options.orbits = false
+            options.trails = false
+            let st = Ephemeris.state(jd: viewer.clock.jd)
+            let d = ViewerState.arrivalDistance(.earth, viewSize: viewer.viewSize)
+            let pose = ScenicFraming.pickerArrivalPose(id: .earth, state: st, distanceKm: d)
+            seedOrbit(from: pose, focus: .earth)
+            setRate(1)
             return
         case "tourhelix":
             // Legacy seed name: a settled tour stop (Jupiter), UI hidden. The live tour
