@@ -4,9 +4,9 @@ import simd
 /// Tour-mode flight tuned against motion sickness.
 ///
 /// Rotation and translation never happen fast at the same time:
-/// 1. **Turn** in place: the view turns from where it looks now to the next body, at most
-///    `maxTurnRate` (quintic ease, no jerk; roll only blends toward the next stop's up vector
-///    during this slow turn).
+/// 1. **Turn** in place: first yaw (horizontal), then pitch (vertical), each with a quintic
+///    ease at most `maxTurnRate`. The two never run at once, so the view does not swing
+///    diagonally. No roll; the up vector only blends toward the next stop's up.
 /// 2. **Travel** along the straight line to the predicted arrival pose (shortest path, no
 ///    teleport), eyes fixed on the destination, up vector held (no roll). The speed is a smooth
 ///    function of position: the distance to the body being left grows with a jerk-limited
@@ -16,22 +16,26 @@ import simd
 /// The field of view never changes. Used by the tour, the body picker and orbit taps.
 public enum ComfortFlight {
     /// Peak turn rate in place (rad/s).
-    public static let maxTurnRate = rad(40)
+    public static let maxTurnRate = rad(50)
     /// Peak gaze turn rate while moving (rad/s).
-    public static let maxTravelTurnRate = rad(12)
+    public static let maxTravelTurnRate = rad(22)
     /// Arrival (as in build 40, which the owner likes): zoom rate ≤ `endZoomRate` e-folds/s
-    /// of the destination distance, decelerating at `endZoomAccel` e-folds/s², then faster
-    /// (`midZoomAccel`) away from the goal up to `maxZoomRate` for the fast middle.
+    /// of the destination distance, decelerating at `endZoomAccel` e-folds/s², then a short
+    /// C1 rise to `maxZoomRate` for the fast middle.
     public static let endZoomRate = 0.65
     public static let endZoomAccel = 0.3
-    public static let midZoomAccel = 1.6
+    /// E-folds over which arrival/departure rises from `endZoomRate` to `maxZoomRate`.
+    /// Short so the cruise starts at modest φ; the last `d0` e-folds stay on the gentle law.
+    public static let midRiseWidth = 1.2
     /// Peak apparent growth/shrink of the nearest end body in the middle (e-folds of distance per
-    /// second; 2.8 ≈ ×16/s).
-    public static let maxZoomRate = 2.8
-    /// Departure: the distance to the body being left grows with a jerk-limited ramp,
-    /// rate = `departGain · φ^(2/3)` e-folds/s (φ = e-folds of distance already gained), so
-    /// nothing near the camera sweeps past quickly and the speed-up has no acceleration jump.
-    public static let departGain = 1.0
+    /// second; 16 ≈ a very fast cruise). Raised in build 42 so AU-scale gaps spend well under a second at
+    /// cruise; the close departure/arrival laws are unchanged.
+    public static let maxZoomRate = 16.0
+    /// Departure: close in, the distance to the body being left grows with a jerk-limited ramp,
+    /// rate = `departGain · φ^(2/3)` e-folds/s. Once the mid/arrival envelope (`endSpeed`) is
+    /// faster, that takes over so the cruise is reached at modest φ without changing the
+    /// close-in feel (build 41 used the jerk law all the way, which delayed the middle).
+    public static let departGain = 1.2
     /// Turns smaller than this are skipped (the travel just starts).
     public static let minTurnAngle = rad(0.5)
     /// Peak/mean speed of the quintic ease 6x⁵−15x⁴+10x³.
@@ -42,7 +46,11 @@ public enum ComfortFlight {
     public struct Plan: Equatable, Sendable {
         public var from: CameraPose
         public var to: CameraPose
-        public var turnSeconds: Double
+        /// In-place yaw (horizontal) seconds, then pitch (vertical) seconds. One axis at a
+        /// time so the horizon never tilts diagonally. `turnSeconds` is their sum.
+        public var yawSeconds: Double
+        public var pitchSeconds: Double
+        public var turnSeconds: Double { yawSeconds + pitchSeconds }
         /// Travel timetable at nodes spaced geometrically from both ends: distance travelled
         /// along the line (km), time since the travel began (s) and speed (km/s).
         public var travelX: [Double]
@@ -72,35 +80,105 @@ public enum ComfortFlight {
         return angle(viewDir(from), normalize(d1))
     }
 
+    /// Minimum duration of one axis of the in-place turn (yaw or pitch).
+    static let minAxisSeconds = 0.4
+
     public static func turnSeconds(from: CameraPose, to: CameraPose) -> Double {
-        let a = turnAngle(from: from, to: to)
-        let upA = angle(unit(from.up), unit(to.up))
-        let m = max(a, upA * 0.5)
-        if m < minTurnAngle { return 0 }
-        return max(1.2, quinticPeak * m / maxTurnRate)
+        let t = axisTurn(from: from, to: to)
+        return t.yawSeconds + t.pitchSeconds
+    }
+
+    /// Yaw (around world-up) then pitch, or a single great-circle slerp when the view is too
+    /// close to the poles for a stable yaw. Durations use the quintic peak so the instantaneous
+    /// rate stays at or under `maxTurnRate`.
+    static func axisTurn(from: CameraPose, to: CameraPose) -> (
+        yawSeconds: Double, pitchSeconds: Double, useSlerp: Bool,
+        az0: Double, el0: Double, az1: Double, el1: Double, worldUp: V3
+    ) {
+        // Horizon is ecliptic north, not the destination pose's already-orthogonalised up
+        // (that up is tilted whenever the next stop looks up or down).
+        let worldUp = V3(0, 0, 1)
+        let d0 = viewDir(from)
+        let target = to.lookAt - from.position
+        let d1 = length(target) > 1e-9 ? normalize(target) : d0
+        let (az0, el0) = azEl(d0, up: worldUp)
+        let (az1, el1) = azEl(d1, up: worldUp)
+        let dAz = wrapPi(az1 - az0)
+        let dEl = el1 - el0
+        let upA = angle(unit(from.up), worldUp)
+        // Yaw around Z is a spin only when we *start* looking nearly at a pole.
+        let useSlerp = abs(el0) > rad(80)
+        func axisTime(_ a: Double) -> Double {
+            if abs(a) < 1e-6 { return 0 }
+            if abs(a) < minTurnAngle { return 0.15 }
+            return max(minAxisSeconds, quinticPeak * abs(a) / maxTurnRate)
+        }
+        if useSlerp {
+            let m = max(angle(d0, d1), upA * 0.5)
+            let t = m < minTurnAngle ? 0 : max(minAxisSeconds, quinticPeak * m / maxTurnRate)
+            return (t, 0, true, az0, el0, az1, el1, worldUp)
+        }
+        return (axisTime(dAz), axisTime(max(abs(dEl), upA * 0.5)), false, az0, el0, az1, el1, worldUp)
+    }
+
+    /// Azimuth (around `up`, radians, from a stable reference) and elevation (0 = level).
+    static func azEl(_ dir: V3, up: V3) -> (Double, Double) {
+        let u = unit(up), d = unit(dir)
+        let el = asin(max(-1, min(1, dot(d, u))))
+        let ref = abs(u.x) < 0.9 ? V3(1, 0, 0) : V3(0, 1, 0)
+        let xAxis = unit(ref - u * dot(ref, u))
+        let yAxis = cross(u, xAxis)
+        let proj = d - u * dot(d, u)
+        if length(proj) < 1e-12 { return (0, el) }
+        return (atan2(dot(proj, yAxis), dot(proj, xAxis)), el)
+    }
+
+    static func dirFrom(az: Double, el: Double, up: V3) -> V3 {
+        let u = unit(up)
+        let ref = abs(u.x) < 0.9 ? V3(1, 0, 0) : V3(0, 1, 0)
+        let xAxis = unit(ref - u * dot(ref, u))
+        let yAxis = cross(u, xAxis)
+        return normalize(cos(el) * (cos(az) * xAxis + sin(az) * yAxis) + sin(el) * u)
+    }
+
+    static func wrapPi(_ a: Double) -> Double {
+        var x = (a + .pi).truncatingRemainder(dividingBy: 2 * .pi)
+        if x < 0 { x += 2 * .pi }
+        return x - .pi
+    }
+
+    /// Camera up with a level horizon (no roll) given a world-up and a view direction.
+    static func levelUp(_ up: V3, dir: V3) -> V3 {
+        let u = unit(up), d = unit(dir)
+        let p = u - d * dot(u, d)
+        if length(p) > 1e-9 { return normalize(p) }
+        return unit(cross(d, abs(d.x) < 0.9 ? V3(1, 0, 0) : V3(0, 1, 0)))
     }
 
     /// Gentle arrival / fast-middle speed limit (e-folds/s) at log-distance `d` from the goal.
-    /// Same start as build 40 (decelerating at `endZoomAccel` up to `endZoomRate`), then the
-    /// acceleration rises smoothly (no step) toward `midZoomAccel`, capped at `maxZoomRate`.
+    /// The last `d0` e-folds are exactly the build-40 law (decelerate at `endZoomAccel` up to
+    /// `endZoomRate`). Further out, a C1 Hermite rises to `maxZoomRate` over `midRiseWidth`
+    /// e-folds so the cruise begins at modest φ.
     static func endSpeed(_ d: Double) -> Double {
         let d0 = endZoomRate * endZoomRate / (2 * endZoomAccel)
-        let v2: Double
-        if d <= d0 {
-            v2 = 2 * endZoomAccel * max(d, 0)
-        } else {
-            let width = 1.0
-            let z = (d - d0) / width
-            let sint = z <= 1 ? z * z * z - 0.5 * z * z * z * z : z - 0.5
-            v2 = endZoomRate * endZoomRate + 2 * (endZoomAccel * (d - d0) + (midZoomAccel - endZoomAccel) * width * sint)
-        }
-        return smoothMin(v2.squareRoot(), maxZoomRate)
+        if d <= d0 { return (2 * endZoomAccel * max(d, 0)).squareRoot() }
+        let w = midRiseWidth
+        let z = min(1, (d - d0) / w)
+        let y0 = endZoomRate, y1 = maxZoomRate
+        let m0 = (endZoomAccel / endZoomRate) * w, m1 = 0.0
+        let z2 = z * z, z3 = z2 * z
+        let v = (2 * z3 - 3 * z2 + 1) * y0 + (z3 - 2 * z2 + z) * m0
+            + (-2 * z3 + 3 * z2) * y1 + (z3 - z2) * m1
+        return min(max(v, 0), maxZoomRate)
     }
 
     /// Departure speed limit (e-folds/s) at log-distance `d` from the start: jerk-limited
     /// start (∝ d^(2/3)), smoothly capped at `maxZoomRate`.
     static func departSpeed(_ d: Double) -> Double {
-        smoothMin(departGain * pow(max(d, 0), 2.0 / 3.0), maxZoomRate)
+        let close = departGain * pow(max(d, 0), 2.0 / 3.0)
+        // Close-in: jerk-limited start. Further out: the same mid envelope as the arrival,
+        // so a long hop reaches `maxZoomRate` after a couple of e-folds, not ten.
+        return smoothMin(max(close, endSpeed(d)), maxZoomRate)
     }
 
     /// Smooth minimum (p-norm); exact 0 if any input is 0, ignores infinities.
@@ -178,7 +256,8 @@ public enum ComfortFlight {
 
     public static func makePlan(from: CameraPose, to: CameraPose, arrivalJd: Double) -> Plan {
         let tab = travelTable(from: from, to: to)
-        return Plan(from: from, to: to, turnSeconds: turnSeconds(from: from, to: to),
+        let axes = axisTurn(from: from, to: to)
+        return Plan(from: from, to: to, yawSeconds: axes.yawSeconds, pitchSeconds: axes.pitchSeconds,
                     travelX: tab.x, travelTimes: tab.t, travelSpeeds: tab.w, arrivalJd: arrivalJd)
     }
 
@@ -204,15 +283,28 @@ public enum ComfortFlight {
         if time >= plan.duration { return to }
         let tt = plan.turnSeconds
         if time < tt {
-            let w = quintic(time / tt)
+            let axes = axisTurn(from: from, to: to)
             let d0 = viewDir(from)
             let target = to.lookAt - from.position
             let d1 = length(target) > 1e-9 ? normalize(target) : d0
-            let dir = slerpDir(d0, d1, w, hint: unit(to.up))
-            let l0 = length(from.lookAt - from.position), l1 = length(target)
-            let l = max(l0 + (l1 - l0) * w, 1)
+            var dir: V3
+            if axes.useSlerp {
+                dir = slerpDir(d0, d1, quintic(time / max(tt, 1e-9)), hint: unit(to.up))
+            } else if time < axes.yawSeconds {
+                let w = quintic(axes.yawSeconds > 0 ? time / axes.yawSeconds : 1)
+                let az = axes.az0 + wrapPi(axes.az1 - axes.az0) * w
+                dir = dirFrom(az: az, el: axes.el0, up: axes.worldUp)
+            } else {
+                let w = quintic(axes.pitchSeconds > 0 ? (time - axes.yawSeconds) / axes.pitchSeconds : 1)
+                dir = w >= 1 - 1e-9 ? d1 : dirFrom(az: axes.az1, el: axes.el0 + (axes.el1 - axes.el0) * w, up: axes.worldUp)
+            }
+            // The last instant of the turn must already look at the travel target.
+            if time >= tt - 1e-9 { dir = d1 }
+            let l0 = length(from.lookAt - from.position), l1 = max(length(target), 1)
+            let l = max(l0 + (l1 - l0) * quintic(time / max(tt, 1e-9)), 1)
+            let upBlend = slerpDir(unit(from.up), unit(to.up), quintic(time / max(tt, 1e-9)), hint: dir)
             return CameraPose(position: from.position, lookAt: from.position + dir * l,
-                              up: slerpDir(unit(from.up), unit(to.up), w, hint: dir))
+                              up: levelUp(upBlend, dir: dir))
         }
         let D = length(to.position - from.position)
         let x = travelDistance(plan, time - tt)

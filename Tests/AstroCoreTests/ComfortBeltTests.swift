@@ -73,6 +73,45 @@ final class ComfortBeltTests: XCTestCase {
         }
     }
 
+    /// Yaw (horizontal) finishes before pitch (vertical) starts; the two never run together,
+    /// so the view does not swing diagonally. No roll.
+    func testYawThenPitchIsSequential() {
+        let from = CameraPose(position: .zero, lookAt: V3(1e6, 0, 0), up: V3(0, 0, 1))
+        let to = CameraPose(position: V3(-8e7, 4e7, 3e7), lookAt: V3(-8e7, 4e7, 3e7) + V3(-2e4, 1e4, 3e4), up: V3(0, 0, 1))
+        let plan = ComfortFlight.makePlan(from: from, to: to, arrivalJd: jd)
+        XCTAssertGreaterThan(plan.yawSeconds, 0.5)
+        XCTAssertGreaterThan(plan.pitchSeconds, 0.3)
+        let up = V3(0, 0, 1)
+        func el(_ p: CameraPose) -> Double {
+            let d = viewDir(p)
+            return asin(max(-1, min(1, dot(d, up))))
+        }
+        func az(_ p: CameraPose) -> Double {
+            let d = viewDir(p)
+            return atan2(d.y, d.x)
+        }
+        let el0 = el(from), az1 = az(plan.pose(at: plan.yawSeconds))
+        let fps = 60.0
+        var both = 0
+        for k in 1...Int((plan.turnSeconds * fps).rounded(.up)) {
+            let t0 = Double(k - 1) / fps, t1 = min(plan.turnSeconds, Double(k) / fps)
+            let p0 = plan.pose(at: t0), p1 = plan.pose(at: t1)
+            let dAz = abs(az(p1) - az(p0)), dEl = abs(el(p1) - el(p0))
+            let turningYaw = dAz * fps > 0.05
+            let turningPitch = dEl * fps > 0.05
+            if turningYaw && turningPitch { both += 1 }
+            // No roll: up stays in the plane of world-up and the view dir.
+            XCTAssertLessThan(abs(dot(p1.up, viewDir(p1))), 1e-6)
+            if t1 <= plan.yawSeconds + 1e-6 {
+                XCTAssertEqual(el(p1), el0, accuracy: 2e-3, "pitch moved during yaw at t=\(t1)")
+            }
+            if t0 >= plan.yawSeconds - 1e-6 {
+                XCTAssertEqual(az(p1), az1, accuracy: 2e-3, "yaw moved during pitch at t=\(t1)")
+            }
+        }
+        XCTAssertEqual(both, 0, "yaw and pitch ran at the same time in \(both) frames")
+    }
+
     func testDwellDriftStartsAndEndsAtRest() {
         let T = 22.0, R = 3.0
         let dt = 1e-3
@@ -100,7 +139,8 @@ final class ComfortBeltTests: XCTestCase {
         let from = ScenicFraming.tourStopPose(id: .earth, state: st, distanceKm: ScenicFraming.tourStopDistance(.earth))
         let to = ScenicFraming.tourStopPose(id: .neptune, state: st, distanceKm: ScenicFraming.tourStopDistance(.neptune))
         let plan = ComfortFlight.makePlan(from: from, to: to, arrivalJd: jd)
-        XCTAssertLessThan(plan.travelSeconds, 20, "travel \(plan.travelSeconds)s")
+        XCTAssertLessThan(plan.travelSeconds, 6.5, "travel \(plan.travelSeconds)s")
+        XCTAssertGreaterThan(plan.travelSeconds, 5.0, "travel \(plan.travelSeconds)s")
         XCTAssertEqual(plan.travelSpeeds.first, 0); XCTAssertEqual(plan.travelSpeeds.last, 0)
         for k in 1..<plan.travelTimes.count {
             XCTAssertGreaterThan(plan.travelTimes[k], plan.travelTimes[k - 1])
@@ -129,24 +169,34 @@ final class ComfortBeltTests: XCTestCase {
         XCTAssertLessThanOrEqual(departRate.max()!, ComfortFlight.maxZoomRate * 1.02)
         XCTAssertGreaterThan(arrivalRate.max()!, 2.0)       // fast middle
         for k in 0..<n {
-            XCTAssertLessThanOrEqual(departRate[k], ComfortFlight.departGain * pow(phiS[k] + 1e-3, 2.0 / 3.0) * 1.1 + 0.05,
+            let departCap = max(ComfortFlight.departGain * pow(phiS[k] + 1e-3, 2.0 / 3.0),
+                                ComfortFlight.endSpeed(phiS[k]))
+            XCTAssertLessThanOrEqual(departRate[k], departCap * 1.1 + 0.05,
                                      "depart rate \(departRate[k]) at φ \(phiS[k])")
             XCTAssertLessThanOrEqual(arrivalRate[k], ComfortFlight.endSpeed(phiG[k]) * 1.1 + 0.05,
                                      "arrival rate \(arrivalRate[k]) at φ \(phiG[k])")
         }
-        // The first and last two seconds are gentle.
-        for k in 0..<Int(2 * fps) { XCTAssertLessThan(departRate[k], 1.0) }
-        // Jerk-limited: the log-rate's second derivative stays bounded (the last 0.3 s excluded).
-        // First half: the log-rate of leaving; second half: the log-rate of arriving.
-        var comb = [Double](), acc = [Double](), jerks = [Double]()
-        for k in 0..<n { comb.append(phiS[k] + log(r0) < phiG[k] + log(r1) ? departRate[k] : arrivalRate[k]) }
-        // Accelerations and jerk over 0.2 s windows (frame-to-frame noise is invisible).
+        // Close-in departure stays gentle (the first 0.7 e-folds, before the mid rise).
+        for k in 0..<n where phiS[k] < 0.7 { XCTAssertLessThan(departRate[k], 1.0, "close depart \(departRate[k]) at φ \(phiS[k])") }
+        // Jerk of the close-in law only (mid cruise is allowed to be abrupt by design).
+        // Window 0.2 s so 120 fps quantisation is invisible. Bound is tight: the φ^{2/3}
+        // start and the gentle arrival are both C1 / jerk-limited.
+        var jerks = [Double]()
         let w = 24
-        for k in w..<n { acc.append((comb[k] - comb[k - w]) / (Double(w) / fps)) }
-        for k in w..<acc.count where abs(phiS[k + w] + log(r0) - phiG[k + w] - log(r1)) > 0.3 { jerks.append(abs(acc[k] - acc[k - w]) / (Double(w) / fps)) }
-        let jerk = jerks
-        
-        XCTAssertLessThan(jerk.max() ?? 0, 20.0, "jerk \(jerk.max() ?? 0)")
+        for k in (2 * w)..<n {
+            let series: [Double]
+            let phi: [Double]
+            if 0.15 < phiS[k] && phiS[k] < 0.50 && 0.15 < phiS[k - 2 * w] && phiS[k - 2 * w] < 0.50 {
+                series = departRate; phi = phiS
+            } else if 0.15 < phiG[k] && phiG[k] < 0.50 && 0.15 < phiG[k - 2 * w] && phiG[k - 2 * w] < 0.50 {
+                series = arrivalRate; phi = phiG
+            } else { continue }
+            let a1 = (series[k] - series[k - w]) / (Double(w) / fps)
+            let a0 = (series[k - w] - series[k - 2 * w]) / (Double(w) / fps)
+            jerks.append(abs(a1 - a0) / (Double(w) / fps))
+        }
+        XCTAssertFalse(jerks.isEmpty, "no close-in samples")
+        XCTAssertLessThan(jerks.max() ?? 0, 4.0, "close-in jerk \(jerks.max() ?? 0)")
         // Straight line and continuous orientation.
         var pp = plan.pose(at: 0)
         for k in 1...Int(plan.duration * 60) {
@@ -168,7 +218,7 @@ final class ComfortBeltTests: XCTestCase {
             let to = ScenicFraming.tourStopPose(id: b, state: st, distanceKm: ScenicFraming.tourStopDistance(b))
             let plan = ComfortFlight.makePlan(from: from, to: to, arrivalJd: jd)
             XCTAssertGreaterThan(plan.travelSeconds, 1)
-            XCTAssertLessThan(plan.travelSeconds, 25)
+            XCTAssertLessThan(plan.travelSeconds, 15)
             XCTAssertEqual(length(plan.pose(at: plan.duration).position - to.position), 0, accuracy: 1)
         }
     }
