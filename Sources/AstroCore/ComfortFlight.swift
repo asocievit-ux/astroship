@@ -4,9 +4,10 @@ import simd
 /// Tour-mode flight tuned against motion sickness.
 ///
 /// Rotation and translation never happen fast at the same time:
-/// 1. **Turn** in place: first yaw (horizontal), then pitch (vertical), each with a quintic
-///    ease at most `maxTurnRate`. The two never run at once, so the view does not swing
-///    diagonally. No roll; the up vector only blends toward the next stop's up.
+/// 1. **Turn** in place: a single quintic-eased great-circle turn from the current view to
+///    the next body, at most `maxTurnRate`. Yaw and pitch run together. No roll; opposite
+///    turns stay level (around ecliptic north) instead of going over the top. The up vector
+///    blends toward the next stop's up.
 /// 2. **Travel** along the straight line to the predicted arrival pose (shortest path, no
 ///    teleport), eyes fixed on the destination, up vector held (no roll). The speed is a smooth
 ///    function of position: the distance to the body being left grows with a jerk-limited
@@ -46,11 +47,7 @@ public enum ComfortFlight {
     public struct Plan: Equatable, Sendable {
         public var from: CameraPose
         public var to: CameraPose
-        /// In-place yaw (horizontal) seconds, then pitch (vertical) seconds. One axis at a
-        /// time so the horizon never tilts diagonally. `turnSeconds` is their sum.
-        public var yawSeconds: Double
-        public var pitchSeconds: Double
-        public var turnSeconds: Double { yawSeconds + pitchSeconds }
+        public var turnSeconds: Double
         /// Travel timetable at nodes spaced geometrically from both ends: distance travelled
         /// along the line (km), time since the travel began (s) and speed (km/s).
         public var travelX: [Double]
@@ -80,71 +77,12 @@ public enum ComfortFlight {
         return angle(viewDir(from), normalize(d1))
     }
 
-    /// Minimum duration of one axis of the in-place turn (yaw or pitch).
-    static let minAxisSeconds = 0.4
-
     public static func turnSeconds(from: CameraPose, to: CameraPose) -> Double {
-        let t = axisTurn(from: from, to: to)
-        return t.yawSeconds + t.pitchSeconds
-    }
-
-    /// Yaw (around world-up) then pitch, or a single great-circle slerp when the view is too
-    /// close to the poles for a stable yaw. Durations use the quintic peak so the instantaneous
-    /// rate stays at or under `maxTurnRate`.
-    static func axisTurn(from: CameraPose, to: CameraPose) -> (
-        yawSeconds: Double, pitchSeconds: Double, useSlerp: Bool,
-        az0: Double, el0: Double, az1: Double, el1: Double, worldUp: V3
-    ) {
-        // Horizon is ecliptic north, not the destination pose's already-orthogonalised up
-        // (that up is tilted whenever the next stop looks up or down).
-        let worldUp = V3(0, 0, 1)
-        let d0 = viewDir(from)
-        let target = to.lookAt - from.position
-        let d1 = length(target) > 1e-9 ? normalize(target) : d0
-        let (az0, el0) = azEl(d0, up: worldUp)
-        let (az1, el1) = azEl(d1, up: worldUp)
-        let dAz = wrapPi(az1 - az0)
-        let dEl = el1 - el0
-        let upA = angle(unit(from.up), worldUp)
-        // Yaw around Z is a spin only when we *start* looking nearly at a pole.
-        let useSlerp = abs(el0) > rad(80)
-        func axisTime(_ a: Double) -> Double {
-            if abs(a) < 1e-6 { return 0 }
-            if abs(a) < minTurnAngle { return 0.15 }
-            return max(minAxisSeconds, quinticPeak * abs(a) / maxTurnRate)
-        }
-        if useSlerp {
-            let m = max(angle(d0, d1), upA * 0.5)
-            let t = m < minTurnAngle ? 0 : max(minAxisSeconds, quinticPeak * m / maxTurnRate)
-            return (t, 0, true, az0, el0, az1, el1, worldUp)
-        }
-        return (axisTime(dAz), axisTime(max(abs(dEl), upA * 0.5)), false, az0, el0, az1, el1, worldUp)
-    }
-
-    /// Azimuth (around `up`, radians, from a stable reference) and elevation (0 = level).
-    static func azEl(_ dir: V3, up: V3) -> (Double, Double) {
-        let u = unit(up), d = unit(dir)
-        let el = asin(max(-1, min(1, dot(d, u))))
-        let ref = abs(u.x) < 0.9 ? V3(1, 0, 0) : V3(0, 1, 0)
-        let xAxis = unit(ref - u * dot(ref, u))
-        let yAxis = cross(u, xAxis)
-        let proj = d - u * dot(d, u)
-        if length(proj) < 1e-12 { return (0, el) }
-        return (atan2(dot(proj, yAxis), dot(proj, xAxis)), el)
-    }
-
-    static func dirFrom(az: Double, el: Double, up: V3) -> V3 {
-        let u = unit(up)
-        let ref = abs(u.x) < 0.9 ? V3(1, 0, 0) : V3(0, 1, 0)
-        let xAxis = unit(ref - u * dot(ref, u))
-        let yAxis = cross(u, xAxis)
-        return normalize(cos(el) * (cos(az) * xAxis + sin(az) * yAxis) + sin(el) * u)
-    }
-
-    static func wrapPi(_ a: Double) -> Double {
-        var x = (a + .pi).truncatingRemainder(dividingBy: 2 * .pi)
-        if x < 0 { x += 2 * .pi }
-        return x - .pi
+        let a = turnAngle(from: from, to: to)
+        let upA = angle(unit(from.up), unit(to.up))
+        let m = max(a, upA * 0.5)
+        if m < minTurnAngle { return 0 }
+        return max(1.2, quinticPeak * m / maxTurnRate)
     }
 
     /// Camera up with a level horizon (no roll) given a world-up and a view direction.
@@ -256,8 +194,7 @@ public enum ComfortFlight {
 
     public static func makePlan(from: CameraPose, to: CameraPose, arrivalJd: Double) -> Plan {
         let tab = travelTable(from: from, to: to)
-        let axes = axisTurn(from: from, to: to)
-        return Plan(from: from, to: to, yawSeconds: axes.yawSeconds, pitchSeconds: axes.pitchSeconds,
+        return Plan(from: from, to: to, turnSeconds: turnSeconds(from: from, to: to),
                     travelX: tab.x, travelTimes: tab.t, travelSpeeds: tab.w, arrivalJd: arrivalJd)
     }
 
@@ -283,26 +220,15 @@ public enum ComfortFlight {
         if time >= plan.duration { return to }
         let tt = plan.turnSeconds
         if time < tt {
-            let axes = axisTurn(from: from, to: to)
+            let w = quintic(time / max(tt, 1e-9))
             let d0 = viewDir(from)
             let target = to.lookAt - from.position
             let d1 = length(target) > 1e-9 ? normalize(target) : d0
-            var dir: V3
-            if axes.useSlerp {
-                dir = slerpDir(d0, d1, quintic(time / max(tt, 1e-9)), hint: unit(to.up))
-            } else if time < axes.yawSeconds {
-                let w = quintic(axes.yawSeconds > 0 ? time / axes.yawSeconds : 1)
-                let az = axes.az0 + wrapPi(axes.az1 - axes.az0) * w
-                dir = dirFrom(az: az, el: axes.el0, up: axes.worldUp)
-            } else {
-                let w = quintic(axes.pitchSeconds > 0 ? (time - axes.yawSeconds) / axes.pitchSeconds : 1)
-                dir = w >= 1 - 1e-9 ? d1 : dirFrom(az: axes.az1, el: axes.el0 + (axes.el1 - axes.el0) * w, up: axes.worldUp)
-            }
-            // The last instant of the turn must already look at the travel target.
-            if time >= tt - 1e-9 { dir = d1 }
+            // Great-circle slerp; hint = ecliptic north so a 180° turn is a level yaw, not over the top.
+            let dir = w >= 1 - 1e-9 ? d1 : slerpDir(d0, d1, w, hint: V3(0, 0, 1))
             let l0 = length(from.lookAt - from.position), l1 = max(length(target), 1)
-            let l = max(l0 + (l1 - l0) * quintic(time / max(tt, 1e-9)), 1)
-            let upBlend = slerpDir(unit(from.up), unit(to.up), quintic(time / max(tt, 1e-9)), hint: dir)
+            let l = max(l0 + (l1 - l0) * w, 1)
+            let upBlend = slerpDir(unit(from.up), unit(to.up), w, hint: dir)
             return CameraPose(position: from.position, lookAt: from.position + dir * l,
                               up: levelUp(upBlend, dir: dir))
         }
