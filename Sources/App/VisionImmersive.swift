@@ -12,6 +12,8 @@ import AstroCore
 struct SolarImmersiveView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismissImmersiveSpace) private var dismissSpace
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
     @State private var nodes: [BodyID: Entity] = [:]
     static let ids: [BodyID] = [.sun, .mercury, .venus, .earth, .moon, .mars, .jupiter, .saturn, .uranus, .neptune]
     /// Metres from the Sun at 1 AU after the square-root compression.
@@ -99,6 +101,7 @@ struct SolarImmersiveView: View {
             ToolbarItem(placement: .bottomOrnament) {
                 Button {
                     Task {
+                        model.restoreMainWindowAfterImmersion { openWindow(id: "main") }
                         await dismissSpace()
                         model.immersiveOpen = false
                     }
@@ -107,7 +110,16 @@ struct SolarImmersiveView: View {
                 }
             }
         }
-        .onAppear { model.goLive() }
+        .onAppear {
+            model.goLive()
+            // The window would otherwise stay floating in front of the solar system.
+            model.closeMainWindowForImmersion()
+            dismissWindow(id: "main")
+        }
+        .onDisappear {
+            model.immersiveOpen = false
+            model.restoreMainWindowAfterImmersion { openWindow(id: "main") }
+        }
         .task {
             while !Task.isCancelled {
                 Self.place(nodes, jd: model.viewer.clock.jd)
@@ -337,12 +349,17 @@ struct SolarImmersiveView: View {
 /// Screenshot runs ("-shot immersive") open the space right away.
 struct ImmersiveShotOpener: ViewModifier {
     @Environment(\.openImmersiveSpace) private var openSpace
+    @Environment(\.dismissWindow) private var dismissWindow
     @EnvironmentObject var model: AppModel
     func body(content: Content) -> some View {
         content.task {
             guard model.immersiveShot, !model.immersiveOpen else { return }
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            if case .opened = await openSpace(id: "orrery") { model.immersiveOpen = true }
+            if case .opened = await openSpace(id: "orrery") {
+                model.immersiveOpen = true
+                model.closeMainWindowForImmersion()
+                dismissWindow(id: "main")
+            }
         }
     }
 }
@@ -351,15 +368,20 @@ struct ImmersiveShotOpener: ViewModifier {
 struct ImmersiveToggle: View {
     @Environment(\.openImmersiveSpace) private var openSpace
     @Environment(\.dismissImmersiveSpace) private var dismissSpace
+    @Environment(\.dismissWindow) private var dismissWindow
+    @Environment(\.openWindow) private var openWindow
     @EnvironmentObject var model: AppModel
     var body: some View {
         Button {
             Task {
                 if model.immersiveOpen {
+                    model.restoreMainWindowAfterImmersion { openWindow(id: "main") }
                     await dismissSpace()
                     model.immersiveOpen = false
                 } else if case .opened = await openSpace(id: "orrery") {
                     model.immersiveOpen = true
+                    model.closeMainWindowForImmersion()
+                    dismissWindow(id: "main")
                 }
             }
         } label: {

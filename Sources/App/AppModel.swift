@@ -61,6 +61,19 @@ final class AppModel: ObservableObject {
     @Published var dateText = ""
     /// visionOS: the immersive orrery is open.
     @Published var immersiveOpen = false
+    /// visionOS: the main window was closed so the full immersive space is not blocked by it.
+    private var mainWindowClosedForImmersion = false
+
+    func closeMainWindowForImmersion() {
+        mainWindowClosedForImmersion = true
+    }
+
+    /// Reopen the main window once, if immersion closed it. Safe to call from several exit paths.
+    func restoreMainWindowAfterImmersion(_ open: () -> Void) {
+        guard mainWindowClosedForImmersion else { return }
+        mainWindowClosedForImmersion = false
+        open()
+    }
     /// Screenshot run that should open the immersive space on launch (visionOS).
     private(set) var immersiveShot = false
     @Published var isLive = true
