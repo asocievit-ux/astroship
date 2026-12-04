@@ -12,6 +12,11 @@ public enum UFOEvent: Sendable {
     /// When set, `now()` returns this instant instead of the wall clock.
     nonisolated(unsafe) public static var nowOverride: Date?
 
+    /// Screenshot-only (`-shot ufoearth` / `-shot ufosaturn`). When set, that planet's
+    /// saucer is placed on the camera-facing side, offset sideways so it is not hidden
+    /// behind the globe. Nil for normal launches.
+    nonisolated(unsafe) public static var screenshotBesideCamera: BodyID?
+
     public static func now() -> Date { nowOverride ?? Date() }
 
     /// Seconds since the last :00 or :30 in `calendar` (device locale/time zone by default).

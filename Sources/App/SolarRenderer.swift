@@ -288,7 +288,7 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
 
 
     /// Hover a small glowing saucer beside each planet for 30 s at every :00 and :30 local time.
-    private func updateUFOs() {
+    private func updateUFOs(camPos: SIMD3<Float>) {
         let alpha = FlightTiming.ufoEnabled ? UFOEvent.opacity(at: UFOEvent.now()) : 0
         let t = UFOEvent.now().timeIntervalSinceReferenceDate
         for id in UFOEvent.planets {
@@ -302,6 +302,26 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             // Saturn's rings reach ~2.4 radii; sit just outside. Other planets: a close hover.
             let orbitR = R * (id == .saturn ? 3.4 : 2.5)
             let size = R * 0.12
+            if UFOEvent.screenshotBesideCamera == id {
+                let planet = containers[id.rawValue].simdPosition
+                var toCam = camPos - planet
+                let len = simd_length(toCam)
+                if len > 1e-5 {
+                    toCam /= len
+                    var up = SIMD3<Float>(0, 1, 0)
+                    if abs(simd_dot(up, toCam)) > 0.92 { up = SIMD3<Float>(1, 0, 0) }
+                    var side = simd_normalize(simd_cross(toCam, up))
+                    // Offset sideways and a little toward the camera so the craft sits
+                    // beside the globe (outside Saturn's rings) and in front of it.
+                    let lateral: Float = id == .saturn ? 3.15 : 1.85
+                    let toward: Float = id == .saturn ? 1.15 : 0.85
+                    node.simdPosition = side * Float(R) * lateral + toCam * Float(R) * toward
+                    node.simdScale = SIMD3<Float>(repeating: Float(size))
+                    node.opacity = 1
+                    node.isHidden = false
+                    continue
+                }
+            }
             let phase = Double(id.rawValue) * 1.73
             let period = 28.0 + Double(id.rawValue % 4) * 3
             let ang = t / period * 2 * .pi + phase
@@ -637,7 +657,7 @@ final class SolarRenderer: NSObject, SCNSceneRendererDelegate {
             }
         }
 
-        updateUFOs()
+        updateUFOs(camPos: camPos)
 
         // Sun glow: at least a few percent of the screen so the Sun is findable from far away.
         let sunDist = Double(simd_length(sunRel - camPos))

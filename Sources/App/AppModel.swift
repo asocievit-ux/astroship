@@ -892,23 +892,27 @@ final class AppModel: ObservableObject {
             AppLanguage.shared.code = "ja"
             showSettings = true
             return
-        case "ufo":
-            // Pin the clock 8 s into a :00 window so the saucer is fully faded in beside Earth.
+        case "ufo", "ufoearth", "ufosaturn":
+            // Screenshot-only: pin the clock 8 s into a :00 window so the saucer is fully
+            // faded in, and park it on the camera-facing side of Earth or Saturn.
+            // Normal launches never pass "-shot", so users are unaffected.
             var cal = Calendar(identifier: .gregorian)
             cal.timeZone = .current
             var c = cal.dateComponents([.year, .month, .day, .hour], from: Date())
             c.minute = 0
             c.second = 8
             UFOEvent.nowOverride = cal.date(from: c)
+            let body: BodyID = name == "ufosaturn" ? .saturn : .earth
+            UFOEvent.screenshotBesideCamera = body
             viewing = true
             showInfo = false
             mode = .heliocentric
             options.orbits = false
             options.trails = false
             let st = Ephemeris.state(jd: viewer.clock.jd)
-            let d = ViewerState.arrivalDistance(.earth, viewSize: viewer.viewSize)
-            let pose = ScenicFraming.pickerArrivalPose(id: .earth, state: st, distanceKm: d)
-            seedOrbit(from: pose, focus: .earth)
+            let d = ViewerState.arrivalDistance(body, viewSize: viewer.viewSize)
+            let pose = ScenicFraming.pickerArrivalPose(id: body, state: st, distanceKm: d)
+            seedOrbit(from: pose, focus: body)
             setRate(1)
             return
         case "tourhelix":
